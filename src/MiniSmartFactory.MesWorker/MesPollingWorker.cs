@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using MiniSmartFactory.Contracts.Erp;
 using MiniSmartFactory.Contracts.Modbus;
 using MiniSmartFactory.Contracts.Models;
 using MiniSmartFactory.Data.Interfaces;
@@ -11,13 +12,14 @@ namespace MiniSmartFactory.MesWorker;
 
 /// <summary>
 /// Servizio in background MES: interroga periodicamente il PLC via Modbus TCP, calcola i delta produzione,
-/// gestisce le transizioni di allarme in SQL Server e pubblica periodicamente i KPI OEE nei log.
+/// gestisce le transizioni di allarme in SQL Server, sincronizza ordini/consuntivi ERP e pubblica KPI OEE.
 /// </summary>
 public sealed class MesPollingWorker : BackgroundService
 {
     private readonly ILogger<MesPollingWorker> _logger;
     private readonly IFactoryRepository _repository;
     private readonly ModbusPlcClient _plcClient;
+    private readonly ErpApiClient _erpClient;
     private readonly MesWorkerOptions _options;
 
     private readonly Dictionary<int, MachineRuntimeState> _runtimeStates = new();
@@ -27,20 +29,23 @@ public sealed class MesPollingWorker : BackgroundService
         ILogger<MesPollingWorker> logger,
         IFactoryRepository repository,
         ModbusPlcClient plcClient,
+        ErpApiClient erpClient,
         IOptions<MesWorkerOptions> options)
     {
         _logger = logger;
         _repository = repository;
         _plcClient = plcClient;
+        _erpClient = erpClient;
         _options = options.Value;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         _logger.LogInformation(
-            "Avvio MES Polling Worker. PLC={PlcHost}:{PlcPort}, Polling={Interval}s, FinestraOEE={OeeWindow}m",
+            "Avvio MES Polling Worker. PLC={PlcHost}:{PlcPort}, ERP={ErpBaseUrl}, Polling={Interval}s, FinestraOEE={OeeWindow}m",
             _options.PlcHost,
             _options.PlcPort,
+            _options.ErpBaseUrl,
             _options.PollingIntervalSeconds,
             _options.OeeWindowMinutes);
 
@@ -63,6 +68,9 @@ public sealed class MesPollingWorker : BackgroundService
                     }
 
                     reconnectDelaySeconds = _options.InitialReconnectDelaySeconds;
+
+                    // Prima sincronizzazione ERP all'avvio (se l'ERP è offline, non blocca il Worker)
+                    await SynchronizeWithErpAsync(stoppingToken);
                 }
 
                 // 2. Assicura la connessione TCP verso il simulatore PLC Modbus
@@ -99,6 +107,7 @@ public sealed class MesPollingWorker : BackgroundService
                 // 3. Esegue un ciclo completo di polling per tutte le macchine censite
                 cycleCounter++;
                 bool plcErrorOccurred = false;
+                bool anyOrderCompletedThisCycle = false;
 
                 foreach (var machine in _machines)
                 {
@@ -110,7 +119,11 @@ public sealed class MesPollingWorker : BackgroundService
                             unitId,
                             stoppingToken);
 
-                        await ProcessMachineSnapshotAsync(machine, snapshot, stoppingToken);
+                        bool orderCompleted = await ProcessMachineSnapshotAsync(machine, snapshot, stoppingToken);
+                        if (orderCompleted)
+                        {
+                            anyOrderCompletedThisCycle = true;
+                        }
                     }
                     catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                     {
@@ -145,7 +158,14 @@ public sealed class MesPollingWorker : BackgroundService
                     continue;
                 }
 
-                // 4. Stampa periodica KPI / OEE
+                // 4. Sincronizzazione ERP: subito se un ordine è appena finito, oppure ogni ErpSyncEveryCycles
+                bool periodicErpSync = _options.ErpSyncEveryCycles > 0 && cycleCounter % _options.ErpSyncEveryCycles == 0;
+                if (anyOrderCompletedThisCycle || periodicErpSync)
+                {
+                    await SynchronizeWithErpAsync(stoppingToken);
+                }
+
+                // 5. Stampa periodica KPI / OEE
                 if (_options.OeeLogEveryCycles > 0 && cycleCounter % _options.OeeLogEveryCycles == 0)
                 {
                     await LogOeeSummaryAsync(stoppingToken);
@@ -209,7 +229,7 @@ public sealed class MesPollingWorker : BackgroundService
         }
     }
 
-    private async Task ProcessMachineSnapshotAsync(
+    private async Task<bool> ProcessMachineSnapshotAsync(
         MachineRecord machine,
         PlcMachineSnapshot snapshot,
         CancellationToken cancellationToken)
@@ -300,6 +320,84 @@ public sealed class MesPollingWorker : BackgroundService
 
         // 3. Gestione transizioni del ciclo di vita allarmi (ATTIVO <-> RIENTRATO)
         await ProcessAlarmTransitionAsync(machine, snapshot, state, cancellationToken);
+
+        return regResult.OrdineCompletato;
+    }
+
+    private async Task SynchronizeWithErpAsync(CancellationToken cancellationToken)
+    {
+        // A) Scarica eventuali ordini pendenti dall'ERP (inserimento idempotente in SQL)
+        try
+        {
+            var pendingOrders = await _erpClient.GetPendingOrdersAsync(cancellationToken);
+            int importedCount = 0;
+
+            foreach (var order in pendingOrders)
+            {
+                bool inserted = await _repository.UpsertPendingOrderFromErpAsync(order, cancellationToken);
+                if (inserted)
+                {
+                    importedCount++;
+                    _logger.LogInformation(
+                        "[ERP -> MES] Nuovo ordine importato in SQL: {OrderCode} ({ItemCode}) -> {MachineCode}, target={Target}.",
+                        order.OrderCode,
+                        order.ItemCode,
+                        order.MachineCode,
+                        order.TargetQuantity);
+                }
+            }
+
+            if (importedCount == 0 && pendingOrders.Count > 0)
+            {
+                _logger.LogDebug("[ERP -> MES] Controllati {Count} ordini ERP pendenti (già presenti in SQL).", pendingOrders.Count);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            // Se l'ERP è offline il MES non si blocca: logga Warning e prosegue con la linea.
+            _logger.LogWarning("[ERP] Impossibile scaricare ordini pendenti ({Url}): {Error}", _options.ErpBaseUrl, ex.Message);
+            return;
+        }
+
+        // B) Invia all'ERP i consuntivi degli ordini COMPLETED non ancora sincronizzati (ConsuntivoErpInviato = 0)
+        try
+        {
+            var completedOrders = await _repository.GetCompletedOrdersPendingErpSyncAsync(cancellationToken);
+
+            foreach (var order in completedOrders)
+            {
+                var payload = new ErpOrderCompletionRequest(
+                    OrderCode: order.CodiceOrdine,
+                    MachineCode: order.CodiceMacchina,
+                    GoodParts: order.PezziBuoniTotali,
+                    ScrapParts: order.PezziScartiTotali,
+                    CompletedAtUtc: order.CompletatoIl ?? DateTime.UtcNow);
+
+                var response = await _erpClient.CompleteOrderAsync(payload, cancellationToken);
+                await _repository.MarkOrderErpSyncedAsync(order.IdOrdine, cancellationToken);
+
+                _logger.LogInformation(
+                    "[MES -> ERP] Consuntivo confermato per {OrderCode} ({MachineCode}): Buoni={Good}, Scarti={Scrap}, AlreadyCompleted={AlreadyCompleted}.",
+                    order.CodiceOrdine,
+                    order.CodiceMacchina,
+                    order.PezziBuoniTotali,
+                    order.PezziScartiTotali,
+                    response.AlreadyCompleted);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            // Consuntivo resta con ConsuntivoErpInviato = 0 in SQL e verrà ritentato al prossimo ciclo ERP.
+            _logger.LogWarning("[ERP] Invio consuntivi rimandato (ERP non disponibile o errore): {Error}", ex.Message);
+        }
     }
 
     private async Task ProcessAlarmTransitionAsync(
@@ -409,4 +507,3 @@ public sealed class MesPollingWorker : BackgroundService
         public string? ActiveAlarmCode { get; set; }
     }
 }
-

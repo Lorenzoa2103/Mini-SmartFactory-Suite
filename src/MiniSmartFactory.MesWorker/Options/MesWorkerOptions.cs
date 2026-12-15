@@ -17,5 +17,10 @@ public sealed class MesWorkerOptions
     public int OeeWindowMinutes { get; set; } = 10;
     public int OeeLogEveryCycles { get; set; } = 5;
     public string LogFilePath { get; set; } = "logs/mes_worker_.log";
-}
 
+    // Impostazioni integrazione HTTP verso MiniSmartFactory.ErpApi (Fase 4)
+    public string ErpBaseUrl { get; set; } = "http://localhost:5055";
+    public int ErpTimeoutSeconds { get; set; } = 5;
+    public int ErpMaxRetries { get; set; } = 3;
+    public int ErpSyncEveryCycles { get; set; } = 5;
+}

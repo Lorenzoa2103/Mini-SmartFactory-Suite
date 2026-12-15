@@ -11,7 +11,7 @@ using MiniSmartFactory.MesWorker.Services;
 using Serilog;
 
 // ============================================================================
-// MiniSmartFactory.MesWorker — Worker Service MES (Fase 3)
+// MiniSmartFactory.MesWorker — Worker Service MES (Fasi 3 e 4)
 // Usa --test-delta per eseguire il test unitario integrato su CounterDeltaCalculator.
 // ============================================================================
 
@@ -75,6 +75,7 @@ try
     builder.Services.AddSingleton(new SqlConnectionFactory(connectionString));
     builder.Services.AddSingleton<IFactoryRepository, SqlFactoryRepository>();
     builder.Services.AddSingleton<ModbusPlcClient>();
+    builder.Services.AddSingleton<ErpApiClient>();
     builder.Services.AddHostedService<MesPollingWorker>();
 
     using IHost host = builder.Build();

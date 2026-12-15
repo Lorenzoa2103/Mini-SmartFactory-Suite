@@ -2,11 +2,12 @@
   "profiles": {
     "MiniSmartFactory.ErpApi": {
       "commandName": "Project",
-      "launchBrowser": true,
+      "dotnetRunMessages": true,
+      "launchBrowser": false,
+      "applicationUrl": "http://localhost:5055",
       "environmentVariables": {
         "ASPNETCORE_ENVIRONMENT": "Development"
-      },
-      "applicationUrl": "https://localhost:61155;http://localhost:61156"
+      }
     }
   }
 }

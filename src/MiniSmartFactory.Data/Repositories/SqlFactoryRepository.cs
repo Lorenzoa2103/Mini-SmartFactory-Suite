@@ -1,6 +1,7 @@
 using System.Data;
 using Dapper;
 using Microsoft.Data.SqlClient;
+using MiniSmartFactory.Contracts.Erp;
 using MiniSmartFactory.Contracts.Models;
 using MiniSmartFactory.Data.Interfaces;
 
@@ -95,6 +96,97 @@ public sealed class SqlFactoryRepository : IFactoryRepository
             cancellationToken: cancellationToken);
 
         return await connection.QuerySingleOrDefaultAsync<OrderSummaryRecord>(command);
+    }
+
+    public async Task<bool> UpsertPendingOrderFromErpAsync(
+        ErpPendingOrderDto order,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(order);
+
+        // Inserisce l'ordine proveniente dall'ERP solo se CodiceOrdine non è già presente e la macchina esiste.
+        const string sql = """
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
+
+            DECLARE @Inserted BIT = 0;
+            DECLARE @IdMacchina INT = (SELECT Id FROM dbo.Macchine WHERE Codice = @CodiceMacchina AND Attiva = 1);
+
+            IF @IdMacchina IS NOT NULL
+               AND NOT EXISTS (
+                   SELECT 1
+                   FROM dbo.OrdiniProduzione WITH (UPDLOCK, HOLDLOCK)
+                   WHERE CodiceOrdine = @CodiceOrdine
+               )
+            BEGIN
+                INSERT INTO dbo.OrdiniProduzione (CodiceOrdine, CodiceArticolo, IdMacchina, QuantitaTarget, Stato)
+                VALUES (@CodiceOrdine, @CodiceArticolo, @IdMacchina, @QuantitaTarget, N'PENDING');
+
+                SET @Inserted = 1;
+            END
+
+            COMMIT TRANSACTION;
+            SELECT @Inserted;
+            """;
+
+        await using var connection = _connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        var command = new CommandDefinition(
+            commandText: sql,
+            parameters: new
+            {
+                CodiceOrdine = order.OrderCode,
+                CodiceArticolo = order.ItemCode,
+                CodiceMacchina = order.MachineCode,
+                QuantitaTarget = order.TargetQuantity
+            },
+            cancellationToken: cancellationToken);
+
+        return await connection.ExecuteScalarAsync<bool>(command);
+    }
+
+    public async Task<IReadOnlyList<OrderSummaryRecord>> GetCompletedOrdersPendingErpSyncAsync(
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = """
+            SELECT
+                IdOrdine, CodiceOrdine, CodiceArticolo, IdMacchina, CodiceMacchina, NomeMacchina,
+                QuantitaTarget, PezziBuoniTotali, PezziScartiTotali, StatoOrdine,
+                PercentualeCompletamento, ConsuntivoErpInviato, CreatoIl, IniziatoIl, CompletatoIl
+            FROM dbo.vw_RiepilogoOrdini
+            WHERE StatoOrdine = N'COMPLETED'
+              AND ConsuntivoErpInviato = 0
+            ORDER BY CompletatoIl ASC, IdOrdine ASC;
+            """;
+
+        await using var connection = _connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        var command = new CommandDefinition(sql, cancellationToken: cancellationToken);
+        var rows = await connection.QueryAsync<OrderSummaryRecord>(command);
+        return rows.AsList();
+    }
+
+    public async Task MarkOrderErpSyncedAsync(int orderId, CancellationToken cancellationToken = default)
+    {
+        const string sql = """
+            UPDATE dbo.OrdiniProduzione
+            SET
+                ConsuntivoErpInviato = 1,
+                ConsuntivoErpInviatoIl = SYSUTCDATETIME()
+            WHERE Id = @IdOrdine;
+            """;
+
+        await using var connection = _connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        var command = new CommandDefinition(
+            commandText: sql,
+            parameters: new { IdOrdine = orderId },
+            cancellationToken: cancellationToken);
+
+        await connection.ExecuteAsync(command);
     }
 
     public async Task<IReadOnlyList<AlarmRecord>> GetAlarmHistoryAsync(
