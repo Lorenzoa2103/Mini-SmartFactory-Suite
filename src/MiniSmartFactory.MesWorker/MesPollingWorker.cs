@@ -1,0 +1,412 @@
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using MiniSmartFactory.Contracts.Modbus;
+using MiniSmartFactory.Contracts.Models;
+using MiniSmartFactory.Data.Interfaces;
+using MiniSmartFactory.MesWorker.Options;
+using MiniSmartFactory.MesWorker.Services;
+
+namespace MiniSmartFactory.MesWorker;
+
+/// <summary>
+/// Servizio in background MES: interroga periodicamente il PLC via Modbus TCP, calcola i delta produzione,
+/// gestisce le transizioni di allarme in SQL Server e pubblica periodicamente i KPI OEE nei log.
+/// </summary>
+public sealed class MesPollingWorker : BackgroundService
+{
+    private readonly ILogger<MesPollingWorker> _logger;
+    private readonly IFactoryRepository _repository;
+    private readonly ModbusPlcClient _plcClient;
+    private readonly MesWorkerOptions _options;
+
+    private readonly Dictionary<int, MachineRuntimeState> _runtimeStates = new();
+    private IReadOnlyList<MachineRecord> _machines = [];
+
+    public MesPollingWorker(
+        ILogger<MesPollingWorker> logger,
+        IFactoryRepository repository,
+        ModbusPlcClient plcClient,
+        IOptions<MesWorkerOptions> options)
+    {
+        _logger = logger;
+        _repository = repository;
+        _plcClient = plcClient;
+        _options = options.Value;
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        _logger.LogInformation(
+            "Avvio MES Polling Worker. PLC={PlcHost}:{PlcPort}, Polling={Interval}s, FinestraOEE={OeeWindow}m",
+            _options.PlcHost,
+            _options.PlcPort,
+            _options.PollingIntervalSeconds,
+            _options.OeeWindowMinutes);
+
+        int reconnectDelaySeconds = _options.InitialReconnectDelaySeconds;
+        int cycleCounter = 0;
+
+        try
+        {
+            while (!stoppingToken.IsCancellationRequested)
+            {
+                // 1. Assicura che anagrafica macchine e stato allarmi iniziali siano caricati da SQL Server
+                if (_machines.Count == 0)
+                {
+                    bool initialized = await TryInitializeFromDatabaseAsync(stoppingToken);
+                    if (!initialized)
+                    {
+                        await WaitWithBackoffAsync("SQL Server non pronto", reconnectDelaySeconds, stoppingToken);
+                        reconnectDelaySeconds = NextBackoff(reconnectDelaySeconds);
+                        continue;
+                    }
+
+                    reconnectDelaySeconds = _options.InitialReconnectDelaySeconds;
+                }
+
+                // 2. Assicura la connessione TCP verso il simulatore PLC Modbus
+                if (!_plcClient.IsConnected)
+                {
+                    try
+                    {
+                        await _plcClient.ConnectAsync(stoppingToken);
+                        _logger.LogInformation(
+                            "Connessione Modbus TCP stabilita con {PlcHost}:{PlcPort}.",
+                            _options.PlcHost,
+                            _options.PlcPort);
+                        reconnectDelaySeconds = _options.InitialReconnectDelaySeconds;
+                    }
+                    catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                    {
+                        break;
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(
+                            "PLC Modbus {PlcHost}:{PlcPort} non raggiungibile ({Error}). Nuovo tentativo tra {Delay}s.",
+                            _options.PlcHost,
+                            _options.PlcPort,
+                            ex.Message,
+                            reconnectDelaySeconds);
+
+                        await Task.Delay(TimeSpan.FromSeconds(reconnectDelaySeconds), stoppingToken);
+                        reconnectDelaySeconds = NextBackoff(reconnectDelaySeconds);
+                        continue;
+                    }
+                }
+
+                // 3. Esegue un ciclo completo di polling per tutte le macchine censite
+                cycleCounter++;
+                bool plcErrorOccurred = false;
+
+                foreach (var machine in _machines)
+                {
+                    try
+                    {
+                        byte unitId = ModbusMap.GetUnitIdForMachine(machine.Codice);
+                        PlcMachineSnapshot snapshot = await _plcClient.ReadMachineSnapshotAsync(
+                            machine.Codice,
+                            unitId,
+                            stoppingToken);
+
+                        await ProcessMachineSnapshotAsync(machine, snapshot, stoppingToken);
+                    }
+                    catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex) when (IsLikelyPlcCommunicationError(ex))
+                    {
+                        _logger.LogWarning(
+                            "Connessione PLC persa durante la lettura di {MachineCode}: {Error}. Riconnessione tra {Delay}s.",
+                            machine.Codice,
+                            ex.Message,
+                            reconnectDelaySeconds);
+
+                        _plcClient.Disconnect();
+                        plcErrorOccurred = true;
+                        break;
+                    }
+                    catch (Exception ex)
+                    {
+                        // Errore SQL o applicativo: logga e continua al ciclo successivo senza terminare il Worker.
+                        _logger.LogError(
+                            ex,
+                            "Errore durante l'elaborazione/salvataggio dei dati per {MachineCode}.",
+                            machine.Codice);
+                    }
+                }
+
+                if (plcErrorOccurred)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(reconnectDelaySeconds), stoppingToken);
+                    reconnectDelaySeconds = NextBackoff(reconnectDelaySeconds);
+                    continue;
+                }
+
+                // 4. Stampa periodica KPI / OEE
+                if (_options.OeeLogEveryCycles > 0 && cycleCounter % _options.OeeLogEveryCycles == 0)
+                {
+                    await LogOeeSummaryAsync(stoppingToken);
+                }
+
+                await Task.Delay(TimeSpan.FromSeconds(_options.PollingIntervalSeconds), stoppingToken);
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            _logger.LogInformation("Segnale di arresto ricevuto: chiusura ordinata del MES Worker.");
+        }
+        finally
+        {
+            _plcClient.Disconnect();
+            _logger.LogInformation("MES Polling Worker arrestato.");
+        }
+    }
+
+    private async Task<bool> TryInitializeFromDatabaseAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            string dbName = await _repository.TestConnectionAsync(cancellationToken);
+            var machines = await _repository.GetMachinesAsync(cancellationToken);
+
+            _runtimeStates.Clear();
+            foreach (var machine in machines)
+            {
+                var activeAlarm = await _repository.GetActiveAlarmAsync(machine.Id, cancellationToken);
+                _runtimeStates[machine.Id] = new MachineRuntimeState
+                {
+                    ActiveAlarmCode = activeAlarm?.CodiceAllarme
+                };
+
+                if (activeAlarm is not null)
+                {
+                    _logger.LogWarning(
+                        "Allarme preesistente ancora ATTIVO recuperato da SQL per {MachineCode}: {AlarmCode} (dal {StartUtc:O}).",
+                        machine.Codice,
+                        activeAlarm.CodiceAllarme,
+                        activeAlarm.DataInizio);
+                }
+            }
+
+            _machines = machines;
+            _logger.LogInformation(
+                "Connesso a SQL Server ({DatabaseName}). Caricate {Count} macchine attive.",
+                dbName,
+                _machines.Count);
+            return true;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning("Impossibile inizializzare il Worker da SQL Server: {Error}", ex.Message);
+            return false;
+        }
+    }
+
+    private async Task ProcessMachineSnapshotAsync(
+        MachineRecord machine,
+        PlcMachineSnapshot snapshot,
+        CancellationToken cancellationToken)
+    {
+        var state = _runtimeStates[machine.Id];
+
+        // 1. Calcolo delta pezzi buoni e scarti gestendo baseline iniziale, reset e rollover 16-bit
+        var goodResult = CounterDeltaCalculator.Calculate(state.LastGoodCounter, snapshot.GoodPartsCounter);
+        var scrapResult = CounterDeltaCalculator.Calculate(state.LastScrapCounter, snapshot.ScrapPartsCounter);
+
+        if (goodResult.IsBaselineInitialization)
+        {
+            _logger.LogInformation(
+                "Baseline contatori inizializzata per {MachineCode}: Buoni={Good}, Scarti={Scrap}.",
+                machine.Codice,
+                snapshot.GoodPartsCounter,
+                snapshot.ScrapPartsCounter);
+        }
+
+        if (goodResult.WasReset || scrapResult.WasReset)
+        {
+            _logger.LogWarning(
+                "Rilevato RESET contatori su {MachineCode} (Buoni: {PrevGood}->{CurrGood}, Scarti: {PrevScrap}->{CurrScrap}). Baseline riallineata senza delta spurio.",
+                machine.Codice,
+                state.LastGoodCounter,
+                snapshot.GoodPartsCounter,
+                state.LastScrapCounter,
+                snapshot.ScrapPartsCounter);
+        }
+
+        if (goodResult.WasRollover || scrapResult.WasRollover)
+        {
+            _logger.LogInformation(
+                "Rilevato ROLLOVER 16-bit contatori su {MachineCode}: DeltaBuoni={GoodDelta}, DeltaScarti={ScrapDelta}.",
+                machine.Codice,
+                goodResult.Delta,
+                scrapResult.Delta);
+        }
+
+        // 2. Recupera l'eventuale ordine attivo e persiste produzione + telemetria in transazione (Stored Procedure)
+        var activeOrder = await _repository.GetActiveOrderForMachineAsync(machine.Id, cancellationToken);
+
+        var registration = new ProductionRegistrationRequest(
+            IdMacchina: machine.Id,
+            IdOrdine: activeOrder?.IdOrdine,
+            DeltaPezziBuoni: goodResult.Delta,
+            DeltaPezziScarti: scrapResult.Delta,
+            Temperatura: snapshot.TemperatureCelsius,
+            StatoMacchina: snapshot.State);
+
+        var regResult = await _repository.RegisterProductionAsync(registration, cancellationToken);
+
+        // Aggiorna la baseline in memoria SOLO dopo che il salvataggio SQL è andato a buon fine!
+        state.LastGoodCounter = snapshot.GoodPartsCounter;
+        state.LastScrapCounter = snapshot.ScrapPartsCounter;
+
+        if (goodResult.Delta > 0 || scrapResult.Delta > 0)
+        {
+            _logger.LogInformation(
+                "[{MachineCode}] Produzione registrata: +{GoodDelta} buoni, +{ScrapDelta} scarti | Temp={Temp:F1}°C | Stato={State} | Ordine={OrderCode}",
+                machine.Codice,
+                goodResult.Delta,
+                scrapResult.Delta,
+                snapshot.TemperatureCelsius,
+                snapshot.State,
+                activeOrder?.CodiceOrdine ?? "NESSUNO");
+        }
+        else
+        {
+            _logger.LogDebug(
+                "[{MachineCode}] Telemetria: Stato={State}, Temp={Temp:F1}°C (SP={Setpoint:F1}°C), BuoniTot={Good}, ScartiTot={Scrap}",
+                machine.Codice,
+                snapshot.State,
+                snapshot.TemperatureCelsius,
+                snapshot.SetpointCelsius,
+                snapshot.GoodPartsCounter,
+                snapshot.ScrapPartsCounter);
+        }
+
+        if (regResult.OrdineCompletato && activeOrder is not null)
+        {
+            _logger.LogInformation(
+                "ORDINE COMPLETATO su {MachineCode}: {OrderCode} ha raggiunto il target di {Target} pezzi buoni!",
+                machine.Codice,
+                activeOrder.CodiceOrdine,
+                activeOrder.QuantitaTarget);
+        }
+
+        // 3. Gestione transizioni del ciclo di vita allarmi (ATTIVO <-> RIENTRATO)
+        await ProcessAlarmTransitionAsync(machine, snapshot, state, cancellationToken);
+    }
+
+    private async Task ProcessAlarmTransitionAsync(
+        MachineRecord machine,
+        PlcMachineSnapshot snapshot,
+        MachineRuntimeState state,
+        CancellationToken cancellationToken)
+    {
+        if (snapshot.AlarmCode != PlcAlarmCode.None)
+        {
+            var (code, description, severity) = ModbusMap.DescribeAlarm(snapshot.AlarmCode);
+
+            if (!string.Equals(state.ActiveAlarmCode, code, StringComparison.Ordinal))
+            {
+                // Se era attivo un codice diverso, chiude prima quello precedente
+                if (!string.IsNullOrEmpty(state.ActiveAlarmCode))
+                {
+                    await _repository.CloseActiveAlarmsAsync(machine.Id, state.ActiveAlarmCode, cancellationToken);
+                }
+
+                long alarmId = await _repository.OpenAlarmAsync(
+                    machine.Id,
+                    code,
+                    description,
+                    severity,
+                    cancellationToken);
+
+                state.ActiveAlarmCode = code;
+
+                _logger.LogWarning(
+                    "ALLARME APERTO #{AlarmId} su {MachineCode}: [{AlarmCode}] ({Severity}) {Description}",
+                    alarmId,
+                    machine.Codice,
+                    code,
+                    severity,
+                    description);
+            }
+        }
+        else if (!string.IsNullOrEmpty(state.ActiveAlarmCode))
+        {
+            int closed = await _repository.CloseActiveAlarmsAsync(machine.Id, state.ActiveAlarmCode, cancellationToken);
+            _logger.LogInformation(
+                "ALLARME RIENTRATO su {MachineCode}: [{AlarmCode}] chiuso ({ClosedCount} record aggiornati).",
+                machine.Codice,
+                state.ActiveAlarmCode,
+                closed);
+            state.ActiveAlarmCode = null;
+        }
+    }
+
+    private async Task LogOeeSummaryAsync(CancellationToken cancellationToken)
+    {
+        foreach (var machine in _machines)
+        {
+            try
+            {
+                var oee = await _repository.GetMachineOeeMetricsAsync(
+                    machine.Id,
+                    _options.OeeWindowMinutes,
+                    _options.PollingIntervalSeconds,
+                    cancellationToken);
+
+                _logger.LogInformation(
+                    "KPI OEE [{MachineCode}] (ultimi {Window}m): OEE={Oee} | Disp={Avail} | Perf={Perf} | Qual={Qual} | Pezzi={Good}B/{Scrap}S ({Run}/{Total} campioni)",
+                    oee.MachineCode,
+                    oee.WindowMinutes,
+                    OeeMetrics.FormatPercent(oee.Oee),
+                    OeeMetrics.FormatPercent(oee.Availability),
+                    OeeMetrics.FormatPercent(oee.Performance),
+                    OeeMetrics.FormatPercent(oee.Quality),
+                    oee.GoodParts,
+                    oee.ScrapParts,
+                    oee.RunSamples,
+                    oee.TotalSamples);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning("Impossibile calcolare OEE per {MachineCode}: {Error}", machine.Codice, ex.Message);
+            }
+        }
+    }
+
+    private int NextBackoff(int currentSeconds) =>
+        Math.Min(_options.MaxReconnectDelaySeconds, Math.Max(_options.InitialReconnectDelaySeconds, currentSeconds * 2));
+
+    private async Task WaitWithBackoffAsync(string reason, int delaySeconds, CancellationToken cancellationToken)
+    {
+        _logger.LogWarning("{Reason}. Nuovo tentativo tra {Delay}s...", reason, delaySeconds);
+        await Task.Delay(TimeSpan.FromSeconds(delaySeconds), cancellationToken);
+    }
+
+    private static bool IsLikelyPlcCommunicationError(Exception ex) =>
+        ex is System.Net.Sockets.SocketException
+            or IOException
+            or InvalidOperationException
+            or InvalidDataException
+            or FluentModbus.ModbusException;
+
+    private sealed class MachineRuntimeState
+    {
+        public ushort? LastGoodCounter { get; set; }
+        public ushort? LastScrapCounter { get; set; }
+        public string? ActiveAlarmCode { get; set; }
+    }
+}
+

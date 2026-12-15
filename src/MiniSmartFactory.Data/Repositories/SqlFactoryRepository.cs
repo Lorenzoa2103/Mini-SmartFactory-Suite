@@ -8,7 +8,7 @@ namespace MiniSmartFactory.Data.Repositories;
 
 /// <summary>
 /// Implementazione SQL Server del repository MES/HMI.
-/// Usa Dapper per letture concise e ADO.NET tipizzato per la Stored Procedure con parametro OUTPUT.
+/// Usa Dapper per letture/operazioni concise e ADO.NET tipizzato per la Stored Procedure con parametro OUTPUT.
 /// </summary>
 public sealed class SqlFactoryRepository : IFactoryRepository
 {
@@ -37,6 +37,7 @@ public sealed class SqlFactoryRepository : IFactoryRepository
         const string sql = """
             SELECT Id, Codice, Nome, Tipo, SetpointDefault, TempoCicloIdealeSec, Attiva, CreataIl
             FROM dbo.Macchine
+            WHERE Attiva = 1
             ORDER BY Id;
             """;
 
@@ -67,6 +68,35 @@ public sealed class SqlFactoryRepository : IFactoryRepository
         return rows.AsList();
     }
 
+    public async Task<OrderSummaryRecord?> GetActiveOrderForMachineAsync(
+        int machineId,
+        CancellationToken cancellationToken = default)
+    {
+        // Dà priorità a un ordine già IN_PROGRESS; se non c'è, prende il primo PENDING in coda.
+        const string sql = """
+            SELECT TOP (1)
+                IdOrdine, CodiceOrdine, CodiceArticolo, IdMacchina, CodiceMacchina, NomeMacchina,
+                QuantitaTarget, PezziBuoniTotali, PezziScartiTotali, StatoOrdine,
+                PercentualeCompletamento, ConsuntivoErpInviato, CreatoIl, IniziatoIl, CompletatoIl
+            FROM dbo.vw_RiepilogoOrdini
+            WHERE IdMacchina = @IdMacchina
+              AND StatoOrdine IN (N'IN_PROGRESS', N'PENDING')
+            ORDER BY
+                CASE WHEN StatoOrdine = N'IN_PROGRESS' THEN 0 ELSE 1 END,
+                IdOrdine ASC;
+            """;
+
+        await using var connection = _connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        var command = new CommandDefinition(
+            commandText: sql,
+            parameters: new { IdMacchina = machineId },
+            cancellationToken: cancellationToken);
+
+        return await connection.QuerySingleOrDefaultAsync<OrderSummaryRecord>(command);
+    }
+
     public async Task<IReadOnlyList<AlarmRecord>> GetAlarmHistoryAsync(
         int maxRows = 50,
         CancellationToken cancellationToken = default)
@@ -94,6 +124,109 @@ public sealed class SqlFactoryRepository : IFactoryRepository
 
         var rows = await connection.QueryAsync<AlarmRecord>(command);
         return rows.AsList();
+    }
+
+    public async Task<AlarmRecord?> GetActiveAlarmAsync(
+        int machineId,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = """
+            SELECT TOP (1)
+                Id, IdMacchina, CodiceMacchina, NomeMacchina, CodiceAllarme,
+                Descrizione, Gravita, Stato, DataInizio, DataFine
+            FROM dbo.vw_StoricoAllarmi
+            WHERE IdMacchina = @IdMacchina
+              AND Stato = N'ATTIVO'
+            ORDER BY DataInizio DESC, Id DESC;
+            """;
+
+        await using var connection = _connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        var command = new CommandDefinition(
+            commandText: sql,
+            parameters: new { IdMacchina = machineId },
+            cancellationToken: cancellationToken);
+
+        return await connection.QuerySingleOrDefaultAsync<AlarmRecord>(command);
+    }
+
+    public async Task<long> OpenAlarmAsync(
+        int machineId,
+        string alarmCode,
+        string description,
+        string severity,
+        CancellationToken cancellationToken = default)
+    {
+        // Inserimento protetto da transazione e controllo di esistenza (coerente con UX_Allarmi_AttivoUnico).
+        const string sql = """
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
+
+            DECLARE @ExistingId BIGINT;
+            SELECT @ExistingId = Id
+            FROM dbo.Allarmi WITH (UPDLOCK, HOLDLOCK)
+            WHERE IdMacchina = @IdMacchina
+              AND CodiceAllarme = @CodiceAllarme
+              AND Stato = N'ATTIVO';
+
+            IF @ExistingId IS NULL
+            BEGIN
+                INSERT INTO dbo.Allarmi (IdMacchina, CodiceAllarme, Descrizione, Gravita, Stato)
+                VALUES (@IdMacchina, @CodiceAllarme, @Descrizione, @Gravita, N'ATTIVO');
+
+                SET @ExistingId = CAST(SCOPE_IDENTITY() AS BIGINT);
+            END
+
+            COMMIT TRANSACTION;
+            SELECT @ExistingId;
+            """;
+
+        await using var connection = _connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        var command = new CommandDefinition(
+            commandText: sql,
+            parameters: new
+            {
+                IdMacchina = machineId,
+                CodiceAllarme = alarmCode,
+                Descrizione = description,
+                Gravita = severity
+            },
+            cancellationToken: cancellationToken);
+
+        return await connection.ExecuteScalarAsync<long>(command);
+    }
+
+    public async Task<int> CloseActiveAlarmsAsync(
+        int machineId,
+        string? alarmCode = null,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = """
+            UPDATE dbo.Allarmi
+            SET
+                Stato = N'RIENTRATO',
+                DataFine = SYSUTCDATETIME()
+            WHERE IdMacchina = @IdMacchina
+              AND Stato = N'ATTIVO'
+              AND (@CodiceAllarme IS NULL OR CodiceAllarme = @CodiceAllarme);
+            """;
+
+        await using var connection = _connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        var command = new CommandDefinition(
+            commandText: sql,
+            parameters: new
+            {
+                IdMacchina = machineId,
+                CodiceAllarme = alarmCode
+            },
+            cancellationToken: cancellationToken);
+
+        return await connection.ExecuteAsync(command);
     }
 
     public async Task<ProductionRegistrationResult> RegisterProductionAsync(
@@ -134,5 +267,93 @@ public sealed class SqlFactoryRepository : IFactoryRepository
         bool ordineCompletato = outputCompleted.Value is bool value && value;
         return new ProductionRegistrationResult(ordineCompletato);
     }
-}
 
+    public async Task<OeeMetrics> GetMachineOeeMetricsAsync(
+        int machineId,
+        int windowMinutes,
+        int pollingIntervalSeconds,
+        CancellationToken cancellationToken = default)
+    {
+        if (windowMinutes <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(windowMinutes));
+        }
+
+        if (pollingIntervalSeconds <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(pollingIntervalSeconds));
+        }
+
+        const string sql = """
+            SELECT
+                m.Codice AS MachineCode,
+                m.TempoCicloIdealeSec,
+                COUNT(l.Id) AS TotalSamples,
+                COALESCE(SUM(CASE WHEN l.StatoMacchina = 1 THEN 1 ELSE 0 END), 0) AS RunSamples,
+                COALESCE(SUM(l.DeltaPezziBuoni), 0) AS GoodParts,
+                COALESCE(SUM(l.DeltaPezziScarti), 0) AS ScrapParts
+            FROM dbo.Macchine AS m
+            LEFT JOIN dbo.LogProduzione AS l
+                ON l.IdMacchina = m.Id
+               AND l.RilevatoIl >= DATEADD(MINUTE, -@WindowMinutes, SYSUTCDATETIME())
+            WHERE m.Id = @IdMacchina
+            GROUP BY m.Codice, m.TempoCicloIdealeSec;
+            """;
+
+        await using var connection = _connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        var command = new CommandDefinition(
+            commandText: sql,
+            parameters: new { IdMacchina = machineId, WindowMinutes = windowMinutes },
+            cancellationToken: cancellationToken);
+
+        var row = await connection.QuerySingleOrDefaultAsync<OeeAggregateRow>(command)
+            ?? throw new InvalidOperationException($"Macchina con Id={machineId} non trovata.");
+
+        int totalParts = row.GoodParts + row.ScrapParts;
+
+        // Assunzione didattica esplicita: ogni campione di polling rappresenta un intervallo pianificato uguale.
+        decimal? availability = row.TotalSamples > 0
+            ? (decimal)row.RunSamples / row.TotalSamples
+            : null;
+
+        decimal operatingSeconds = row.RunSamples * pollingIntervalSeconds;
+        decimal? performance = (operatingSeconds > 0 && totalParts > 0)
+            ? Math.Min(1.0m, (totalParts * row.TempoCicloIdealeSec) / operatingSeconds)
+            : null;
+
+        decimal? quality = totalParts > 0
+            ? (decimal)row.GoodParts / totalParts
+            : null;
+
+        decimal? oee = (availability.HasValue && performance.HasValue && quality.HasValue)
+            ? availability.Value * performance.Value * quality.Value
+            : null;
+
+        string note = $"Stima su finestra {windowMinutes} min (passo polling {pollingIntervalSeconds}s, ciclo ideale {row.TempoCicloIdealeSec:F1}s, senza calendario fermi programmati).";
+
+        return new OeeMetrics(
+            MachineCode: row.MachineCode,
+            WindowMinutes: windowMinutes,
+            TotalSamples: row.TotalSamples,
+            RunSamples: row.RunSamples,
+            GoodParts: row.GoodParts,
+            ScrapParts: row.ScrapParts,
+            Availability: availability,
+            Performance: performance,
+            Quality: quality,
+            Oee: oee,
+            AssumptionsNote: note);
+    }
+
+    private sealed class OeeAggregateRow
+    {
+        public string MachineCode { get; set; } = string.Empty;
+        public decimal TempoCicloIdealeSec { get; set; }
+        public int TotalSamples { get; set; }
+        public int RunSamples { get; set; }
+        public int GoodParts { get; set; }
+        public int ScrapParts { get; set; }
+    }
+}

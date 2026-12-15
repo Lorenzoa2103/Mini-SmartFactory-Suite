@@ -1,108 +1,129 @@
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using MiniSmartFactory.Contracts;
-using MiniSmartFactory.Contracts.Models;
 using MiniSmartFactory.Data;
 using MiniSmartFactory.Data.Interfaces;
 using MiniSmartFactory.Data.Repositories;
+using MiniSmartFactory.MesWorker;
+using MiniSmartFactory.MesWorker.Options;
+using MiniSmartFactory.MesWorker.Services;
+using Serilog;
 
 // ============================================================================
-// Verifica Sottofase 1.2: caricamento sicuro della connection string e test DAL
-// (Nella Fase 3 questo file diventerà il Generic Host del Worker Service MES)
+// MiniSmartFactory.MesWorker — Worker Service MES (Fase 3)
+// Usa --test-delta per eseguire il test unitario integrato su CounterDeltaCalculator.
 // ============================================================================
 
-var configuration = new ConfigurationBuilder()
-    .SetBasePath(AppContext.BaseDirectory)
-    .AddJsonFile("appsettings.json", optional: true, reloadOnChange: false)
-    // User Secrets: file locale gestito da Visual Studio fuori dalla cartella Git
-    .AddUserSecrets<Program>(optional: true)
-    // Variabili d'ambiente: hanno precedenza massima (es. ConnectionStrings__MiniSmartFactoryDb)
-    .AddEnvironmentVariables()
-    .Build();
-
-string? connectionString = configuration.GetConnectionString(DatabaseDefaults.ConnectionStringName);
-
-Console.WriteLine($"=== {SuiteDefaults.SuiteName} — Verifica Data Access Layer (Fase 1.2) ===");
-Console.WriteLine();
-
-if (string.IsNullOrWhiteSpace(connectionString))
+if (args.Contains("--test-delta", StringComparer.OrdinalIgnoreCase))
 {
-    Console.ForegroundColor = ConsoleColor.Yellow;
-    Console.WriteLine($"[ATTENZIONE] Connection string '{DatabaseDefaults.ConnectionStringName}' non trovata.");
-    Console.ResetColor();
-    Console.WriteLine("Configurala in Visual Studio senza salvarla in Git:");
-    Console.WriteLine("  1. In Esplora soluzioni fai tasto destro su MiniSmartFactory.MesWorker");
-    Console.WriteLine("  2. Clicca 'Gestisci segreti utente' (Manage User Secrets)");
-    Console.WriteLine("  3. Incolla:");
-    Console.WriteLine("     {");
-    Console.WriteLine("       \"ConnectionStrings\": {");
-    Console.WriteLine("         \"MiniSmartFactoryDb\": \"Server=localhost;Database=MiniSmartFactoryDB;Trusted_Connection=True;TrustServerCertificate=True;\"");
-    Console.WriteLine("       }");
-    Console.WriteLine("     }");
+    Environment.ExitCode = RunCounterDeltaSelfTest();
     return;
 }
 
+// 1. Crea il Generic Host (.NET) e carica configurazioni in ordine di priorità crescente:
+//    appsettings.json -> appsettings.Local.json (ignorato da Git) -> User Secrets -> Variabili d'ambiente
+var builder = Host.CreateApplicationBuilder(args);
+
+builder.Configuration
+    .AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: false)
+    .AddUserSecrets<Program>(optional: true)
+    .AddEnvironmentVariables();
+
+// 2. Configura Serilog (console + file rotante giornaliero nella cartella relativa all'eseguibile)
+var workerOptions = builder.Configuration
+    .GetSection(MesWorkerOptions.SectionName)
+    .Get<MesWorkerOptions>() ?? new MesWorkerOptions();
+
+string logPath = Path.IsPathRooted(workerOptions.LogFilePath)
+    ? workerOptions.LogFilePath
+    : Path.Combine(AppContext.BaseDirectory, workerOptions.LogFilePath);
+
+Log.Logger = new LoggerConfiguration()
+    .MinimumLevel.Information()
+    .WriteTo.Console(outputTemplate: "[{Timestamp:HH:mm:ss} {Level:u3}] {Message:lj}{NewLine}{Exception}")
+    .WriteTo.File(logPath, rollingInterval: RollingInterval.Day)
+    .CreateLogger();
+
 try
 {
-    var connectionFactory = new SqlConnectionFactory(connectionString);
-    IFactoryRepository repository = new SqlFactoryRepository(connectionFactory);
+    Log.Information("Avvio {SuiteName} — MES Worker (log su file: {LogPath})", SuiteDefaults.SuiteName, logPath);
 
-    // 1. Test connessione
-    string dbName = await repository.TestConnectionAsync();
-    Console.WriteLine($"[OK] Connesso con successo al database SQL Server: {dbName}");
-
-    // 2. Lettura macchine (Dapper)
-    var machines = await repository.GetMachinesAsync();
-    Console.WriteLine($"\n--- Macchine ({machines.Count}) ---");
-    foreach (var machine in machines)
+    // 3. Supporto Windows Service (trasparente quando eseguito in console, attivo quando registrato in Windows)
+    builder.Services.AddWindowsService(options =>
     {
-        Console.WriteLine($"  #{machine.Id} | {machine.Codice,-10} | {machine.Nome,-22} | Setpoint: {machine.SetpointDefault:F1} °C | Ciclo ideale: {machine.TempoCicloIdealeSec:F1} s");
+        options.ServiceName = "MiniSmartFactory.MesWorker";
+    });
+
+    // 4. Collega Serilog al sistema di logging del Generic Host
+    builder.Services.AddSerilog(Log.Logger, dispose: true);
+
+    // 5. Registra opzioni e servizi nel contenitore Dependency Injection
+    builder.Services.Configure<MesWorkerOptions>(builder.Configuration.GetSection(MesWorkerOptions.SectionName));
+
+    string? connectionString = builder.Configuration.GetConnectionString(DatabaseDefaults.ConnectionStringName);
+    if (string.IsNullOrWhiteSpace(connectionString))
+    {
+        Log.Fatal(
+            "Connection string '{Name}' mancante! Configurala in appsettings.Local.json (ignorato da Git), User Secrets o variabile d'ambiente ConnectionStrings__{Name}.",
+            DatabaseDefaults.ConnectionStringName,
+            DatabaseDefaults.ConnectionStringName);
+        Environment.ExitCode = 1;
+        return;
     }
 
-    // 3. Lettura ordini (Dapper su vista vw_RiepilogoOrdini)
-    var orders = await repository.GetOrderSummariesAsync();
-    Console.WriteLine($"\n--- Riepilogo Ordini ({orders.Count}) ---");
-    foreach (var order in orders)
-    {
-        Console.WriteLine($"  {order.CodiceOrdine} | {order.CodiceMacchina,-10} | {order.StatoOrdine,-11} | Buoni: {order.PezziBuoniTotali}/{order.QuantitaTarget} ({order.PercentualeCompletamento:F1}%) | Scarti: {order.PezziScartiTotali}");
-    }
+    builder.Services.AddSingleton(new SqlConnectionFactory(connectionString));
+    builder.Services.AddSingleton<IFactoryRepository, SqlFactoryRepository>();
+    builder.Services.AddSingleton<ModbusPlcClient>();
+    builder.Services.AddHostedService<MesPollingWorker>();
 
-    // 4. Lettura storico allarmi (Dapper su vista vw_StoricoAllarmi)
-    var alarms = await repository.GetAlarmHistoryAsync(maxRows: 10);
-    Console.WriteLine($"\n--- Storico Allarmi ({alarms.Count}) ---");
-    foreach (var alarm in alarms)
-    {
-        Console.WriteLine($"  #{alarm.Id} | {alarm.CodiceMacchina,-10} | {alarm.CodiceAllarme,-12} | {alarm.Gravita,-8} | {alarm.Stato,-10} | {alarm.Descrizione}");
-    }
-
-    // 5. Test opzionale scrittura Stored Procedure solo se passato l'argomento --test-write
-    if (args.Contains("--test-write", StringComparer.OrdinalIgnoreCase))
-    {
-        var pressa = machines.FirstOrDefault(m => m.Codice == SuiteDefaults.PressMachineCode);
-        var ordinePressa = orders.FirstOrDefault(o => o.CodiceMacchina == SuiteDefaults.PressMachineCode && o.StatoOrdine != "COMPLETED");
-
-        if (pressa is not null)
-        {
-            Console.WriteLine("\n--- Test scrittura Stored Procedure sp_RegistraProduzione (--test-write) ---");
-            var request = new ProductionRegistrationRequest(
-                IdMacchina: pressa.Id,
-                IdOrdine: ordinePressa?.IdOrdine,
-                DeltaPezziBuoni: 2,
-                DeltaPezziScarti: 0,
-                Temperatura: 65.20m,
-                StatoMacchina: MachineState.Run);
-
-            var result = await repository.RegisterProductionAsync(request);
-            Console.WriteLine($"[OK] Registrati +2 pezzi buoni su {pressa.Codice}. Ordine completato? {(result.OrdineCompletato ? "SI" : "NO")}");
-        }
-    }
-    else
-    {
-        Console.WriteLine("\nSuggerimento: esegui con --test-write per provare anche la scrittura via sp_RegistraProduzione.");
-    }
+    using IHost host = builder.Build();
+    await host.RunAsync();
 }
 catch (Exception ex)
 {
-    Console.ForegroundColor = ConsoleColor.Red;
-    Console.WriteLine($"[ERRORE SQL] {ex.Message}");
+    Log.Fatal(ex, "Il MES Worker è terminato in modo imprevisto.");
+    Environment.ExitCode = 1;
+}
+finally
+{
+    await Log.CloseAndFlushAsync();
+}
+
+static int RunCounterDeltaSelfTest()
+{
+    Console.WriteLine("=== Self-Test CounterDeltaCalculator (Fase 3.1) ===");
+
+    // 1. Prima lettura: baseline, delta = 0
+    var r1 = CounterDeltaCalculator.Calculate(null, 42);
+    Assert(r1 is { Delta: 0, IsBaselineInitialization: true, WasReset: false, WasRollover: false }, "Prima lettura non corretta");
+
+    // 2. Incremento normale: 42 -> 47 => +5
+    var r2 = CounterDeltaCalculator.Calculate(42, 47);
+    Assert(r2 is { Delta: 5, IsBaselineInitialization: false, WasReset: false, WasRollover: false }, "Incremento normale non corretto");
+
+    // 3. Nessun cambiamento: 47 -> 47 => 0
+    var r3 = CounterDeltaCalculator.Calculate(47, 47);
+    Assert(r3 is { Delta: 0, WasReset: false, WasRollover: false }, "Stabilità contatore non corretta");
+
+    // 4. Reset manuale: 47 -> 0 => delta = 0, WasReset = true (mai negativo!)
+    var r4 = CounterDeltaCalculator.Calculate(47, 0);
+    Assert(r4 is { Delta: 0, WasReset: true, WasRollover: false }, "Reset contatore non gestito correttamente");
+
+    // 5. Rollover 16-bit: 65534 -> 3 => (65535 - 65534) + 1 + 3 = 5
+    var r5 = CounterDeltaCalculator.Calculate(65534, 3);
+    Assert(r5 is { Delta: 5, WasReset: false, WasRollover: true }, $"Rollover 16-bit atteso 5, ottenuto {r5.Delta}");
+
+    Console.ForegroundColor = ConsoleColor.Green;
+    Console.WriteLine("[OK] Tutti i 5 casi di CounterDeltaCalculator (baseline, incremento, stabile, reset, rollover 16-bit) SUPERATI!");
     Console.ResetColor();
+    return 0;
+
+    static void Assert(bool condition, string message)
+    {
+        if (!condition)
+        {
+            throw new InvalidOperationException(message);
+        }
+    }
 }
