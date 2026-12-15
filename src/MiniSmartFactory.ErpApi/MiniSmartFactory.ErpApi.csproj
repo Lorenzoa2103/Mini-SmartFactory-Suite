@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <!-- Sdk.Web produce un eseguibile (.exe) che integra il server web Kestrel (simile a uvicorn per FastAPI) -->
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MiniSmartFactory.Contracts\MiniSmartFactory.Contracts.csproj" />
+  </ItemGroup>
+
+</Project>
+

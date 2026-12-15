@@ -1,1 +1,22 @@
-<Solution />
+<Solution>
+  <Folder Name="/Elementi di soluzione/">
+    <File Path="ConcettiTeorici.md" />
+    <File Path="README.md" />
+  </Folder>
+  <Folder Name="/00 - Database (SQL)/">
+    <File Path="database/01_CreateDatabaseAndSchema.sql" />
+    <File Path="database/02_CreateViewsAndStoredProcedures.sql" />
+    <File Path="database/03_SeedData.sql" />
+    <File Path="database/04_TestVerification.sql" />
+  </Folder>
+  <Folder Name="/01 - Librerie (DLL)/">
+    <Project Path="src/MiniSmartFactory.Contracts/MiniSmartFactory.Contracts.csproj" />
+    <Project Path="src/MiniSmartFactory.Data/MiniSmartFactory.Data.csproj" />
+  </Folder>
+  <Folder Name="/02 - Applicazioni (EXE)/">
+    <Project Path="src/MiniSmartFactory.PlcSimulator/MiniSmartFactory.PlcSimulator.csproj" />
+    <Project Path="src/MiniSmartFactory.MesWorker/MiniSmartFactory.MesWorker.csproj" />
+    <Project Path="src/MiniSmartFactory.ErpApi/MiniSmartFactory.ErpApi.csproj" />
+    <Project Path="src/MiniSmartFactory.HmiWpf/MiniSmartFactory.HmiWpf.csproj" />
+  </Folder>
+</Solution>

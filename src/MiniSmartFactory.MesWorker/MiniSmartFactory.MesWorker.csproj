@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- OutputType=Exe: in Fase 3 aggiungiamo Hosting, WindowsServices e Serilog -->
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MiniSmartFactory.Contracts\MiniSmartFactory.Contracts.csproj" />
+    <ProjectReference Include="..\MiniSmartFactory.Data\MiniSmartFactory.Data.csproj" />
+  </ItemGroup>
+
+</Project>
+
