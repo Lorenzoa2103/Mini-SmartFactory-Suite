@@ -1,10 +1,11 @@
 using MiniSmartFactory.Contracts.Erp;
 using MiniSmartFactory.Contracts.Models;
+using MiniSmartFactory.Contracts.Notifications;
 
 namespace MiniSmartFactory.Data.Interfaces;
 
 /// <summary>
-/// Contratto per accedere ai dati di produzione, macchine, ordini, allarmi, ERP sync e KPI OEE.
+/// Contratto per accedere ai dati di produzione, macchine, ordini, allarmi, ERP sync, outbox webhook e KPI OEE.
 /// L'uso di un'interfaccia disaccoppia Worker e HMI dall'implementazione SQL concreta.
 /// </summary>
 public interface IFactoryRepository
@@ -35,5 +36,20 @@ public interface IFactoryRepository
         int machineId,
         int windowMinutes,
         int pollingIntervalSeconds,
+        CancellationToken cancellationToken = default);
+    Task<bool> EnqueueOutboxNotificationAsync(
+        string eventType,
+        string idempotencyKey,
+        string payloadJson,
+        CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<OutboxNotificationRecord>> GetPendingOutboxNotificationsAsync(
+        int maxBatchSize = 10,
+        int maxAttempts = 5,
+        CancellationToken cancellationToken = default);
+    Task MarkOutboxNotificationSentAsync(long notificationId, CancellationToken cancellationToken = default);
+    Task MarkOutboxNotificationFailedAttemptAsync(
+        long notificationId,
+        string errorMessage,
+        int maxAttempts = 5,
         CancellationToken cancellationToken = default);
 }

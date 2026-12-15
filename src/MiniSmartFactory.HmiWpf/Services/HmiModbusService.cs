@@ -8,7 +8,7 @@ namespace MiniSmartFactory.HmiWpf.Services;
 
 /// <summary>
 /// Servizio Modbus TCP dedicato alla HMI WPF: gestisce letture live e invio comandi/setpoint
-/// su thread di background con sincronizzazione (SemaphoreSlim) per mantenere reattivo il UI thread.
+/// su thread di background con ConfigureAwait(false) per evitare qualsiasi deadlock sul UI Thread in chiusura.
 /// </summary>
 public sealed class HmiModbusService : IDisposable
 {
@@ -16,6 +16,7 @@ public sealed class HmiModbusService : IDisposable
     private readonly int _port;
     private readonly SemaphoreSlim _ioLock = new(1, 1);
     private ModbusTcpClient? _client;
+    private volatile bool _disposed;
 
     public HmiModbusService(string host, int port)
     {
@@ -28,9 +29,13 @@ public sealed class HmiModbusService : IDisposable
         byte unitId,
         CancellationToken cancellationToken)
     {
-        await _ioLock.WaitAsync(cancellationToken);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        await _ioLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+
             return await Task.Run(() =>
             {
                 var client = EnsureConnectedInternal();
@@ -62,7 +67,7 @@ public sealed class HmiModbusService : IDisposable
                     HasAlarmCoil: (coils[0] & (1 << ModbusMap.HasAlarmCoil)) != 0,
                     OverTemperatureCoil: (coils[0] & (1 << ModbusMap.OverTemperatureCoil)) != 0,
                     TimestampUtc: DateTime.UtcNow);
-            }, cancellationToken);
+            }, cancellationToken).ConfigureAwait(false);
         }
         catch
         {
@@ -71,20 +76,24 @@ public sealed class HmiModbusService : IDisposable
         }
         finally
         {
-            _ioLock.Release();
+            TryReleaseLock();
         }
     }
 
     public async Task SendCommandAsync(byte unitId, PlcCommand command, CancellationToken cancellationToken)
     {
-        await _ioLock.WaitAsync(cancellationToken);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        await _ioLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+
             await Task.Run(() =>
             {
                 var client = EnsureConnectedInternal();
                 client.WriteSingleRegister(unitId, ModbusMap.CommandRegister, unchecked((short)(ushort)command));
-            }, cancellationToken);
+            }, cancellationToken).ConfigureAwait(false);
         }
         catch
         {
@@ -93,21 +102,25 @@ public sealed class HmiModbusService : IDisposable
         }
         finally
         {
-            _ioLock.Release();
+            TryReleaseLock();
         }
     }
 
     public async Task WriteSetpointAsync(byte unitId, decimal setpointCelsius, CancellationToken cancellationToken)
     {
-        await _ioLock.WaitAsync(cancellationToken);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        await _ioLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+
             await Task.Run(() =>
             {
                 var client = EnsureConnectedInternal();
                 short rawSetpoint = ModbusMap.ToRawTemperatureX10(setpointCelsius);
                 client.WriteSingleRegister(unitId, ModbusMap.SetpointX10Register, rawSetpoint);
-            }, cancellationToken);
+            }, cancellationToken).ConfigureAwait(false);
         }
         catch
         {
@@ -116,7 +129,7 @@ public sealed class HmiModbusService : IDisposable
         }
         finally
         {
-            _ioLock.Release();
+            TryReleaseLock();
         }
     }
 
@@ -142,41 +155,70 @@ public sealed class HmiModbusService : IDisposable
 
     private void DisconnectInternal()
     {
-        if (_client is null)
+        var client = Interlocked.Exchange(ref _client, null);
+        if (client is null)
         {
             return;
         }
 
         try
         {
-            if (_client.IsConnected)
+            if (client.IsConnected)
             {
-                _client.Disconnect();
+                client.Disconnect();
             }
         }
         catch
         {
-            // Ignora errori durante la chiusura di un socket già caduto
+            // Ignora errori durante la chiusura di un socket già caduto o chiuso in shutdown
         }
         finally
         {
-            _client.Dispose();
-            _client = null;
+            try
+            {
+                client.Dispose();
+            }
+            catch
+            {
+                // Ignora eccezioni di chiusura concorrente del socket
+            }
+        }
+    }
+
+    private void TryReleaseLock()
+    {
+        try
+        {
+            _ioLock.Release();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Il servizio è stato già chiuso mentre l'operazione terminava
         }
     }
 
     public void Dispose()
     {
-        _ioLock.Wait();
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+
+        // Chiude subito il socket senza bloccare a tempo indeterminato il UI Thread di WPF
+        bool lockAcquired = _ioLock.Wait(TimeSpan.FromMilliseconds(150));
         try
         {
             DisconnectInternal();
         }
         finally
         {
-            _ioLock.Release();
-            _ioLock.Dispose();
+            if (lockAcquired)
+            {
+                _ioLock.Release();
+                _ioLock.Dispose();
+            }
         }
     }
 }
-

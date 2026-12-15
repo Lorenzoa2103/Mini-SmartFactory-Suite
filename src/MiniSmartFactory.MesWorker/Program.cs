@@ -1,7 +1,11 @@
+using System.Net;
+using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using MiniSmartFactory.Contracts;
+using MiniSmartFactory.Contracts.Notifications;
 using MiniSmartFactory.Data;
 using MiniSmartFactory.Data.Interfaces;
 using MiniSmartFactory.Data.Repositories;
@@ -11,13 +15,21 @@ using MiniSmartFactory.MesWorker.Services;
 using Serilog;
 
 // ============================================================================
-// MiniSmartFactory.MesWorker — Worker Service MES (Fasi 3 e 4)
-// Usa --test-delta per eseguire il test unitario integrato su CounterDeltaCalculator.
+// MiniSmartFactory.MesWorker — Worker Service MES (Fasi 3, 4 e 6)
+// Flag diagnostici integrati:
+//   --test-delta   : testa CounterDeltaCalculator (baseline, incremento, reset, rollover 16-bit)
+//   --test-webhook : testa N8nWebhookClient contro un ricevitore HTTP locale temporaneo
 // ============================================================================
 
 if (args.Contains("--test-delta", StringComparer.OrdinalIgnoreCase))
 {
     Environment.ExitCode = RunCounterDeltaSelfTest();
+    return;
+}
+
+if (args.Contains("--test-webhook", StringComparer.OrdinalIgnoreCase))
+{
+    Environment.ExitCode = await RunWebhookSelfTestAsync();
     return;
 }
 
@@ -76,6 +88,7 @@ try
     builder.Services.AddSingleton<IFactoryRepository, SqlFactoryRepository>();
     builder.Services.AddSingleton<ModbusPlcClient>();
     builder.Services.AddSingleton<ErpApiClient>();
+    builder.Services.AddSingleton<N8nWebhookClient>();
     builder.Services.AddHostedService<MesPollingWorker>();
 
     using IHost host = builder.Build();
@@ -95,23 +108,18 @@ static int RunCounterDeltaSelfTest()
 {
     Console.WriteLine("=== Self-Test CounterDeltaCalculator (Fase 3.1) ===");
 
-    // 1. Prima lettura: baseline, delta = 0
     var r1 = CounterDeltaCalculator.Calculate(null, 42);
     Assert(r1 is { Delta: 0, IsBaselineInitialization: true, WasReset: false, WasRollover: false }, "Prima lettura non corretta");
 
-    // 2. Incremento normale: 42 -> 47 => +5
     var r2 = CounterDeltaCalculator.Calculate(42, 47);
     Assert(r2 is { Delta: 5, IsBaselineInitialization: false, WasReset: false, WasRollover: false }, "Incremento normale non corretto");
 
-    // 3. Nessun cambiamento: 47 -> 47 => 0
     var r3 = CounterDeltaCalculator.Calculate(47, 47);
     Assert(r3 is { Delta: 0, WasReset: false, WasRollover: false }, "Stabilità contatore non corretta");
 
-    // 4. Reset manuale: 47 -> 0 => delta = 0, WasReset = true (mai negativo!)
     var r4 = CounterDeltaCalculator.Calculate(47, 0);
     Assert(r4 is { Delta: 0, WasReset: true, WasRollover: false }, "Reset contatore non gestito correttamente");
 
-    // 5. Rollover 16-bit: 65534 -> 3 => (65535 - 65534) + 1 + 3 = 5
     var r5 = CounterDeltaCalculator.Calculate(65534, 3);
     Assert(r5 is { Delta: 5, WasReset: false, WasRollover: true }, $"Rollover 16-bit atteso 5, ottenuto {r5.Delta}");
 
@@ -125,6 +133,115 @@ static int RunCounterDeltaSelfTest()
         if (!condition)
         {
             throw new InvalidOperationException(message);
+        }
+    }
+}
+
+static async Task<int> RunWebhookSelfTestAsync()
+{
+    Console.WriteLine("=== Self-Test N8nWebhookClient (Fase 6) ===");
+
+    const string testPrefix = "http://127.0.0.1:5099/webhook/smartfactory-events/";
+    const string testToken = "demo-local-token";
+
+    using var listener = new HttpListener();
+    listener.Prefixes.Add(testPrefix);
+    listener.Start();
+
+    string? receivedBody = null;
+    string? receivedToken = null;
+
+    var serverTask = Task.Run(async () =>
+    {
+        var context = await listener.GetContextAsync();
+        receivedToken = context.Request.Headers["X-Webhook-Token"];
+        using (var reader = new StreamReader(context.Request.InputStream, Encoding.UTF8))
+        {
+            receivedBody = await reader.ReadToEndAsync();
+        }
+
+        byte[] reply = Encoding.UTF8.GetBytes("{\"received\":true}");
+        context.Response.StatusCode = 200;
+        context.Response.ContentType = "application/json";
+        await context.Response.OutputStream.WriteAsync(reply);
+        context.Response.Close();
+    });
+
+    try
+    {
+        var opts = Microsoft.Extensions.Options.Options.Create(new MesWorkerOptions
+        {
+            N8nWebhookUrl = testPrefix,
+            N8nWebhookToken = testToken,
+            N8nTimeoutSeconds = 3
+        });
+
+        using var client = new N8nWebhookClient(opts);
+        var payload = new WebhookEventPayload(
+            EventId: "ALARM:999",
+            EventType: "N8N_ALARM",
+            MachineCode: SuiteDefaults.PressMachineCode,
+            OrderCode: "ORD-ERP-101",
+            EventCode: "ALM_102",
+            Severity: "ALTA",
+            Message: "Test ricezione webhook locale",
+            TimestampUtc: DateTime.UtcNow);
+
+        string json = JsonSerializer.Serialize(payload, new JsonSerializerOptions
+        {
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+        });
+
+        await client.SendRawJsonAsync(json, CancellationToken.None);
+        await serverTask;
+
+        if (receivedToken != testToken)
+        {
+            throw new InvalidOperationException("Header X-Webhook-Token non ricevuto correttamente.");
+        }
+
+        if (string.IsNullOrWhiteSpace(receivedBody) || !receivedBody.Contains("\"eventId\":\"ALARM:999\"", StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException($"Payload JSON inatteso: {receivedBody}");
+        }
+
+        Console.WriteLine($"  [TEST 1] Webhook ricevuto con 200 OK e token valido -> {receivedBody}");
+
+        // Verifica anche il caso n8n offline: deve lanciare HttpRequestException gestibile senza crashare
+        listener.Stop();
+        bool caughtOffline = false;
+        try
+        {
+            await client.SendRawJsonAsync(json, CancellationToken.None);
+        }
+        catch (HttpRequestException)
+        {
+            caughtOffline = true;
+        }
+
+        if (!caughtOffline)
+        {
+            throw new InvalidOperationException("Con endpoint chiuso doveva generare HttpRequestException.");
+        }
+
+        Console.WriteLine("  [TEST 2] Endpoint chiuso gestito pulitamente con HttpRequestException (nessun blocco del Worker).");
+        Console.ForegroundColor = ConsoleColor.Green;
+        Console.WriteLine("[OK] Self-test webhook n8n SUPERATO!");
+        Console.ResetColor();
+        return 0;
+    }
+    catch (Exception ex)
+    {
+        Console.ForegroundColor = ConsoleColor.Red;
+        Console.WriteLine($"[FAIL] Self-test webhook fallito: {ex.Message}");
+        Console.ResetColor();
+        return 1;
+    }
+    finally
+    {
+        if (listener.IsListening)
+        {
+            listener.Stop();
         }
     }
 }

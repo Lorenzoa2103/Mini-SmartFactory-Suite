@@ -1,0 +1,32 @@
+# =============================================================================
+# Mini-SmartFactory Suite — Stack Docker locale per n8n (Fase 6)
+# Avvio : docker compose -f n8n/docker-compose.yml up -d
+# Log   : docker compose -f n8n/docker-compose.yml logs -f
+# Stop  : docker compose -f n8n/docker-compose.yml down
+# UI Web: http://localhost:5678
+# =============================================================================
+
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:latest
+    container_name: minismartfactory-n8n
+    restart: unless-stopped
+    ports:
+      # Esposto SOLO su 127.0.0.1 (loopback locale, mai aperto sulla rete esterna)
+      - "127.0.0.1:5678:5678"
+    environment:
+      - GENERIC_TIMEZONE=Europe/Rome
+      - TZ=Europe/Rome
+      - N8N_HOST=localhost
+      - N8N_PORT=5678
+      - N8N_PROTOCOL=http
+      - WEBHOOK_URL=http://localhost:5678/
+      - N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS=true
+    volumes:
+      # Volume persistente: conserva account locale, workflow e storico esecuzioni tra i riavvii
+      - n8n_data:/home/node/.n8n
+
+volumes:
+  n8n_data:
+    name: minismartfactory_n8n_data
+

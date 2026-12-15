@@ -1,9 +1,11 @@
+using System.Text.Json;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MiniSmartFactory.Contracts.Erp;
 using MiniSmartFactory.Contracts.Modbus;
 using MiniSmartFactory.Contracts.Models;
+using MiniSmartFactory.Contracts.Notifications;
 using MiniSmartFactory.Data.Interfaces;
 using MiniSmartFactory.MesWorker.Options;
 using MiniSmartFactory.MesWorker.Services;
@@ -12,14 +14,21 @@ namespace MiniSmartFactory.MesWorker;
 
 /// <summary>
 /// Servizio in background MES: interroga periodicamente il PLC via Modbus TCP, calcola i delta produzione,
-/// gestisce le transizioni di allarme in SQL Server, sincronizza ordini/consuntivi ERP e pubblica KPI OEE.
+/// gestisce le transizioni di allarme in SQL Server, sincronizza ordini/consuntivi ERP,
+/// pubblica KPI OEE e invia notifiche webhook n8n tramite coda Outbox senza mai bloccare la linea.
 /// </summary>
 public sealed class MesPollingWorker : BackgroundService
 {
+    private static readonly JsonSerializerOptions WebhookJsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+    };
+
     private readonly ILogger<MesPollingWorker> _logger;
     private readonly IFactoryRepository _repository;
     private readonly ModbusPlcClient _plcClient;
     private readonly ErpApiClient _erpClient;
+    private readonly N8nWebhookClient _webhookClient;
     private readonly MesWorkerOptions _options;
 
     private readonly Dictionary<int, MachineRuntimeState> _runtimeStates = new();
@@ -30,22 +39,25 @@ public sealed class MesPollingWorker : BackgroundService
         IFactoryRepository repository,
         ModbusPlcClient plcClient,
         ErpApiClient erpClient,
+        N8nWebhookClient webhookClient,
         IOptions<MesWorkerOptions> options)
     {
         _logger = logger;
         _repository = repository;
         _plcClient = plcClient;
         _erpClient = erpClient;
+        _webhookClient = webhookClient;
         _options = options.Value;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         _logger.LogInformation(
-            "Avvio MES Polling Worker. PLC={PlcHost}:{PlcPort}, ERP={ErpBaseUrl}, Polling={Interval}s, FinestraOEE={OeeWindow}m",
+            "Avvio MES Polling Worker. PLC={PlcHost}:{PlcPort}, ERP={ErpBaseUrl}, n8n={N8nConfigured}, Polling={Interval}s, FinestraOEE={OeeWindow}m",
             _options.PlcHost,
             _options.PlcPort,
             _options.ErpBaseUrl,
+            _webhookClient.IsConfigured ? "CONFIGURATO" : "DISATTIVATO (N8nWebhookUrl vuoto)",
             _options.PollingIntervalSeconds,
             _options.OeeWindowMinutes);
 
@@ -165,11 +177,14 @@ public sealed class MesPollingWorker : BackgroundService
                     await SynchronizeWithErpAsync(stoppingToken);
                 }
 
-                // 5. Stampa periodica KPI / OEE
+                // 5. Stampa periodica KPI / OEE + verifica soglia scarto per webhook n8n
                 if (_options.OeeLogEveryCycles > 0 && cycleCounter % _options.OeeLogEveryCycles == 0)
                 {
-                    await LogOeeSummaryAsync(stoppingToken);
+                    await LogOeeSummaryAndCheckScrapThresholdAsync(stoppingToken);
                 }
+
+                // 6. Invio non bloccante delle notifiche pendenti in dbo.NotificheOutbox verso n8n
+                await DispatchPendingWebhooksAsync(stoppingToken);
 
                 await Task.Delay(TimeSpan.FromSeconds(_options.PollingIntervalSeconds), stoppingToken);
             }
@@ -318,8 +333,8 @@ public sealed class MesPollingWorker : BackgroundService
                 activeOrder.QuantitaTarget);
         }
 
-        // 3. Gestione transizioni del ciclo di vita allarmi (ATTIVO <-> RIENTRATO)
-        await ProcessAlarmTransitionAsync(machine, snapshot, state, cancellationToken);
+        // 3. Gestione transizioni del ciclo di vita allarmi (ATTIVO <-> RIENTRATO) + outbox n8n per allarmi gravi
+        await ProcessAlarmTransitionAsync(machine, snapshot, activeOrder?.CodiceOrdine, state, cancellationToken);
 
         return regResult.OrdineCompletato;
     }
@@ -403,6 +418,7 @@ public sealed class MesPollingWorker : BackgroundService
     private async Task ProcessAlarmTransitionAsync(
         MachineRecord machine,
         PlcMachineSnapshot snapshot,
+        string? activeOrderCode,
         MachineRuntimeState state,
         CancellationToken cancellationToken)
     {
@@ -412,7 +428,6 @@ public sealed class MesPollingWorker : BackgroundService
 
             if (!string.Equals(state.ActiveAlarmCode, code, StringComparison.Ordinal))
             {
-                // Se era attivo un codice diverso, chiude prima quello precedente
                 if (!string.IsNullOrEmpty(state.ActiveAlarmCode))
                 {
                     await _repository.CloseActiveAlarmsAsync(machine.Id, state.ActiveAlarmCode, cancellationToken);
@@ -434,6 +449,36 @@ public sealed class MesPollingWorker : BackgroundService
                     code,
                     severity,
                     description);
+
+                // Regola n8n 1: accoda notifica webhook per allarmi di gravità ALTA o CRITICA
+                if (severity is "ALTA" or "CRITICA")
+                {
+                    var webhookPayload = new WebhookEventPayload(
+                        EventId: $"ALARM:{alarmId}",
+                        EventType: "N8N_ALARM",
+                        MachineCode: machine.Codice,
+                        OrderCode: activeOrderCode,
+                        EventCode: code,
+                        Severity: severity,
+                        Message: description,
+                        TimestampUtc: DateTime.UtcNow);
+
+                    string json = JsonSerializer.Serialize(webhookPayload, WebhookJsonOptions);
+                    bool enqueued = await _repository.EnqueueOutboxNotificationAsync(
+                        "N8N_ALARM",
+                        webhookPayload.EventId,
+                        json,
+                        cancellationToken);
+
+                    if (enqueued)
+                    {
+                        _logger.LogInformation(
+                            "[n8n Outbox] Evento {EventId} accodato per allarme {Severity} su {MachineCode}.",
+                            webhookPayload.EventId,
+                            severity,
+                            machine.Codice);
+                    }
+                }
             }
         }
         else if (!string.IsNullOrEmpty(state.ActiveAlarmCode))
@@ -448,7 +493,7 @@ public sealed class MesPollingWorker : BackgroundService
         }
     }
 
-    private async Task LogOeeSummaryAsync(CancellationToken cancellationToken)
+    private async Task LogOeeSummaryAndCheckScrapThresholdAsync(CancellationToken cancellationToken)
     {
         foreach (var machine in _machines)
         {
@@ -472,6 +517,45 @@ public sealed class MesPollingWorker : BackgroundService
                     oee.ScrapParts,
                     oee.RunSamples,
                     oee.TotalSamples);
+
+                // Regola n8n 2: tasso di scarto sopra soglia su finestra OEE con minimo pezzi e cooldown
+                if (oee.TotalParts >= _options.ScrapAlertMinParts && _options.ScrapAlertThreshold > 0m)
+                {
+                    decimal scrapRate = (decimal)oee.ScrapParts / oee.TotalParts;
+                    if (scrapRate >= _options.ScrapAlertThreshold)
+                    {
+                        long cooldownSeconds = Math.Max(60, _options.ScrapAlertCooldownMinutes * 60L);
+                        long bucket = DateTimeOffset.UtcNow.ToUnixTimeSeconds() / cooldownSeconds;
+                        string eventId = $"SCRAP:{oee.MachineCode}:{bucket}";
+
+                        var activeOrder = await _repository.GetActiveOrderForMachineAsync(machine.Id, cancellationToken);
+
+                        var payload = new WebhookEventPayload(
+                            EventId: eventId,
+                            EventType: "N8N_SCRAP_ALERT",
+                            MachineCode: oee.MachineCode,
+                            OrderCode: activeOrder?.CodiceOrdine,
+                            EventCode: "SCRAP_HIGH",
+                            Severity: "ALTA",
+                            Message: $"Tasso scarto {scrapRate * 100m:F1}% >= soglia {_options.ScrapAlertThreshold * 100m:F1}% ({oee.ScrapParts}/{oee.TotalParts} pezzi negli ultimi {oee.WindowMinutes} min).",
+                            TimestampUtc: DateTime.UtcNow);
+
+                        string json = JsonSerializer.Serialize(payload, WebhookJsonOptions);
+                        bool enqueued = await _repository.EnqueueOutboxNotificationAsync(
+                            "N8N_SCRAP_ALERT",
+                            eventId,
+                            json,
+                            cancellationToken);
+
+                        if (enqueued)
+                        {
+                            _logger.LogWarning(
+                                "[n8n Outbox] Evento {EventId} accodato: {Message}",
+                                eventId,
+                                payload.Message);
+                        }
+                    }
+                }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -481,6 +565,66 @@ public sealed class MesPollingWorker : BackgroundService
             {
                 _logger.LogWarning("Impossibile calcolare OEE per {MachineCode}: {Error}", machine.Codice, ex.Message);
             }
+        }
+    }
+
+    private async Task DispatchPendingWebhooksAsync(CancellationToken cancellationToken)
+    {
+        if (!_webhookClient.IsConfigured)
+        {
+            return;
+        }
+
+        try
+        {
+            var pending = await _repository.GetPendingOutboxNotificationsAsync(
+                maxBatchSize: 10,
+                maxAttempts: _options.N8nMaxAttempts,
+                cancellationToken: cancellationToken);
+
+            foreach (var item in pending)
+            {
+                try
+                {
+                    await _webhookClient.SendRawJsonAsync(item.PayloadJson, cancellationToken);
+                    await _repository.MarkOutboxNotificationSentAsync(item.Id, cancellationToken);
+
+                    _logger.LogInformation(
+                        "[MES -> n8n] Webhook inviato con successo: #{Id} [{TipoEvento}] ({Chiave}).",
+                        item.Id,
+                        item.TipoEvento,
+                        item.ChiaveIdempotenza);
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    // Se n8n non risponde, registriamo il tentativo fallito ma il MES continua il proprio lavoro.
+                    await _repository.MarkOutboxNotificationFailedAttemptAsync(
+                        item.Id,
+                        ex.Message,
+                        _options.N8nMaxAttempts,
+                        cancellationToken);
+
+                    _logger.LogWarning(
+                        "[MES -> n8n] Invio webhook #{Id} ({Chiave}) fallito (tentativo {Attempt}/{Max}): {Error}",
+                        item.Id,
+                        item.ChiaveIdempotenza,
+                        item.Tentativi + 1,
+                        _options.N8nMaxAttempts,
+                        ex.Message);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning("[n8n Outbox] Errore durante la lettura della coda notifiche: {Error}", ex.Message);
         }
     }
 

@@ -15,6 +15,7 @@ public sealed class ModbusPlcClient : IDisposable
     private readonly MesWorkerOptions _options;
     private readonly SemaphoreSlim _ioLock = new(1, 1);
     private ModbusTcpClient? _client;
+    private volatile bool _disposed;
 
     public ModbusPlcClient(IOptions<MesWorkerOptions> options)
     {
@@ -25,7 +26,9 @@ public sealed class ModbusPlcClient : IDisposable
 
     public async Task ConnectAsync(CancellationToken cancellationToken)
     {
-        await _ioLock.WaitAsync(cancellationToken);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        await _ioLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             if (_client is { IsConnected: true })
@@ -42,12 +45,12 @@ public sealed class ModbusPlcClient : IDisposable
             };
 
             var endpoint = new IPEndPoint(IPAddress.Parse(_options.PlcHost), _options.PlcPort);
-            await Task.Run(() => client.Connect(endpoint), cancellationToken);
+            await Task.Run(() => client.Connect(endpoint), cancellationToken).ConfigureAwait(false);
             _client = client;
         }
         finally
         {
-            _ioLock.Release();
+            TryReleaseLock();
         }
     }
 
@@ -56,7 +59,9 @@ public sealed class ModbusPlcClient : IDisposable
         byte unitId,
         CancellationToken cancellationToken)
     {
-        await _ioLock.WaitAsync(cancellationToken);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        await _ioLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             if (_client is null || !_client.IsConnected)
@@ -105,7 +110,7 @@ public sealed class ModbusPlcClient : IDisposable
                     HasAlarmCoil: hasAlarmCoil,
                     OverTemperatureCoil: overTempCoil,
                     TimestampUtc: DateTime.UtcNow);
-            }, cancellationToken);
+            }, cancellationToken).ConfigureAwait(false);
         }
         catch
         {
@@ -115,35 +120,45 @@ public sealed class ModbusPlcClient : IDisposable
         }
         finally
         {
-            _ioLock.Release();
+            TryReleaseLock();
         }
     }
 
     public void Disconnect()
     {
-        _ioLock.Wait();
+        if (_disposed)
+        {
+            DisconnectInternal();
+            return;
+        }
+
+        bool lockAcquired = _ioLock.Wait(TimeSpan.FromMilliseconds(200));
         try
         {
             DisconnectInternal();
         }
         finally
         {
-            _ioLock.Release();
+            if (lockAcquired)
+            {
+                TryReleaseLock();
+            }
         }
     }
 
     private void DisconnectInternal()
     {
-        if (_client is null)
+        var client = Interlocked.Exchange(ref _client, null);
+        if (client is null)
         {
             return;
         }
 
         try
         {
-            if (_client.IsConnected)
+            if (client.IsConnected)
             {
-                _client.Disconnect();
+                client.Disconnect();
             }
         }
         catch
@@ -152,15 +167,50 @@ public sealed class ModbusPlcClient : IDisposable
         }
         finally
         {
-            _client.Dispose();
-            _client = null;
+            try
+            {
+                client.Dispose();
+            }
+            catch
+            {
+                // Ignora eccezioni di chiusura concorrente del socket
+            }
+        }
+    }
+
+    private void TryReleaseLock()
+    {
+        try
+        {
+            _ioLock.Release();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Servizio già chiuso
         }
     }
 
     public void Dispose()
     {
-        Disconnect();
-        _ioLock.Dispose();
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+
+        bool lockAcquired = _ioLock.Wait(TimeSpan.FromMilliseconds(200));
+        try
+        {
+            DisconnectInternal();
+        }
+        finally
+        {
+            if (lockAcquired)
+            {
+                _ioLock.Release();
+                _ioLock.Dispose();
+            }
+        }
     }
 }
-

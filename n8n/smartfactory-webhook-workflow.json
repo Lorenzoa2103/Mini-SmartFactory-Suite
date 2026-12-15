@@ -1,0 +1,148 @@
+{
+  "name": "Mini-SmartFactory — Notifiche Allarmi e Scarti",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "smartfactory-events",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Webhook MES Events",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.body.eventType }}",
+              "operation": "equals",
+              "value2": "N8N_ALARM"
+            }
+          ]
+        }
+      },
+      "id": "if-alarm",
+      "name": "Is Alarm Event?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "alarm-summary",
+              "name": "notificationText",
+              "value": "={{ '[ALLARME ' + $json.body.severity + '] Macchina ' + $json.body.machineCode + ' (' + $json.body.eventCode + '): ' + $json.body.message + ' | Ordine: ' + ($json.body.orderCode || 'N/D') + ' | UTC: ' + $json.body.timestampUtc }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "format-alarm",
+      "name": "Format Alarm Notification",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [720, 200]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "scrap-summary",
+              "name": "notificationText",
+              "value": "={{ '[SOGLIA SCARTI] Macchina ' + $json.body.machineCode + ': ' + $json.body.message + ' | Ordine: ' + ($json.body.orderCode || 'N/D') + ' | UTC: ' + $json.body.timestampUtc }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "format-scrap",
+      "name": "Format Scrap Alert",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [720, 400]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { received: true, eventId: $('Webhook MES Events').item.json.body.eventId, notificationText: $json.notificationText } }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "respond-ok",
+      "name": "Respond 200 OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [980, 300]
+    }
+  ],
+  "connections": {
+    "Webhook MES Events": {
+      "main": [
+        [
+          {
+            "node": "Is Alarm Event?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Alarm Event?": {
+      "main": [
+        [
+          {
+            "node": "Format Alarm Notification",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format Scrap Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Alarm Notification": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Scrap Alert": {
+      "main": [
+        [
+          {
+            "node": "Respond 200 OK",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
+

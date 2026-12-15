@@ -3,6 +3,7 @@ using Dapper;
 using Microsoft.Data.SqlClient;
 using MiniSmartFactory.Contracts.Erp;
 using MiniSmartFactory.Contracts.Models;
+using MiniSmartFactory.Contracts.Notifications;
 using MiniSmartFactory.Data.Interfaces;
 
 namespace MiniSmartFactory.Data.Repositories;
@@ -437,6 +438,132 @@ public sealed class SqlFactoryRepository : IFactoryRepository
             Quality: quality,
             Oee: oee,
             AssumptionsNote: note);
+    }
+
+    public async Task<bool> EnqueueOutboxNotificationAsync(
+        string eventType,
+        string idempotencyKey,
+        string payloadJson,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = """
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
+
+            DECLARE @Inserted BIT = 0;
+
+            IF NOT EXISTS (
+                SELECT 1
+                FROM dbo.NotificheOutbox WITH (UPDLOCK, HOLDLOCK)
+                WHERE ChiaveIdempotenza = @ChiaveIdempotenza
+            )
+            BEGIN
+                INSERT INTO dbo.NotificheOutbox (TipoEvento, ChiaveIdempotenza, PayloadJson, Stato)
+                VALUES (@TipoEvento, @ChiaveIdempotenza, @PayloadJson, N'PENDING');
+
+                SET @Inserted = 1;
+            END
+
+            COMMIT TRANSACTION;
+            SELECT @Inserted;
+            """;
+
+        await using var connection = _connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        var command = new CommandDefinition(
+            commandText: sql,
+            parameters: new
+            {
+                TipoEvento = eventType,
+                ChiaveIdempotenza = idempotencyKey,
+                PayloadJson = payloadJson
+            },
+            cancellationToken: cancellationToken);
+
+        return await connection.ExecuteScalarAsync<bool>(command);
+    }
+
+    public async Task<IReadOnlyList<OutboxNotificationRecord>> GetPendingOutboxNotificationsAsync(
+        int maxBatchSize = 10,
+        int maxAttempts = 5,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = """
+            SELECT TOP (@MaxBatchSize)
+                Id, TipoEvento, ChiaveIdempotenza, PayloadJson, Stato, Tentativi, UltimoErrore, CreatoIl, InviatoIl
+            FROM dbo.NotificheOutbox
+            WHERE Stato = N'PENDING'
+              AND TipoEvento LIKE N'N8N_%'
+              AND Tentativi < @MaxAttempts
+            ORDER BY CreatoIl ASC, Id ASC;
+            """;
+
+        await using var connection = _connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        var command = new CommandDefinition(
+            commandText: sql,
+            parameters: new { MaxBatchSize = maxBatchSize, MaxAttempts = maxAttempts },
+            cancellationToken: cancellationToken);
+
+        var rows = await connection.QueryAsync<OutboxNotificationRecord>(command);
+        return rows.AsList();
+    }
+
+    public async Task MarkOutboxNotificationSentAsync(long notificationId, CancellationToken cancellationToken = default)
+    {
+        const string sql = """
+            UPDATE dbo.NotificheOutbox
+            SET
+                Stato = N'SENT',
+                InviatoIl = SYSUTCDATETIME(),
+                UltimoErrore = NULL
+            WHERE Id = @Id;
+            """;
+
+        await using var connection = _connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        var command = new CommandDefinition(
+            commandText: sql,
+            parameters: new { Id = notificationId },
+            cancellationToken: cancellationToken);
+
+        await connection.ExecuteAsync(command);
+    }
+
+    public async Task MarkOutboxNotificationFailedAttemptAsync(
+        long notificationId,
+        string errorMessage,
+        int maxAttempts = 5,
+        CancellationToken cancellationToken = default)
+    {
+        string truncatedError = errorMessage.Length > 490 ? errorMessage[..490] : errorMessage;
+
+        const string sql = """
+            UPDATE dbo.NotificheOutbox
+            SET
+                Tentativi = Tentativi + 1,
+                UltimoErrore = @Errore,
+                Stato = CASE WHEN (Tentativi + 1) >= @MaxAttempts THEN N'FAILED' ELSE N'PENDING' END
+            WHERE Id = @Id;
+            """;
+
+        await using var connection = _connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        var command = new CommandDefinition(
+            commandText: sql,
+            parameters: new
+            {
+                Id = notificationId,
+                Errore = truncatedError,
+                MaxAttempts = maxAttempts
+            },
+            cancellationToken: cancellationToken);
+
+        await connection.ExecuteAsync(command);
     }
 
     private sealed class OeeAggregateRow

@@ -19,4 +19,8 @@
     <Project Path="src/MiniSmartFactory.ErpApi/MiniSmartFactory.ErpApi.csproj" />
     <Project Path="src/MiniSmartFactory.HmiWpf/MiniSmartFactory.HmiWpf.csproj" />
   </Folder>
+  <Folder Name="/03 - Automazione (n8n)/">
+    <File Path="n8n/docker-compose.yml" />
+    <File Path="n8n/smartfactory-webhook-workflow.json" />
+  </Folder>
 </Solution>
