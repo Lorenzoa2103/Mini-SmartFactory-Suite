@@ -11,7 +11,8 @@ public enum PlcCommand : ushort
     Stop = 2,
     ResetAlarm = 3,
     ResetCounters = 4,
-    TriggerTestAlarm = 5
+    TriggerTestAlarm = 5,
+    TriggerLowAlarm = 6
 }
 
 /// <summary>
@@ -21,7 +22,8 @@ public enum PlcAlarmCode : ushort
 {
     None = 0,
     OverTemperature = 101,
-    ManualTestAlarm = 102
+    ManualTestAlarm = 102,
+    LowMaintenanceWarning = 103
 }
 
 /// <summary>
@@ -68,8 +70,8 @@ public static class ModbusMap
     public static (string Code, string Description, string Severity) DescribeAlarm(PlcAlarmCode alarmCode) => alarmCode switch
     {
         PlcAlarmCode.OverTemperature => ("ALM_101", "Sovratemperatura oltre soglia di sicurezza", "CRITICA"),
-        PlcAlarmCode.ManualTestAlarm => ("ALM_102", "Allarme di collaudo attivato da comando/operatore", "ALTA"),
+        PlcAlarmCode.ManualTestAlarm => ("ALM_102", "Allarme grave di collaudo attivato da operatore", "ALTA"),
+        PlcAlarmCode.LowMaintenanceWarning => ("ALM_103", "Avviso manutenzione filtro/lubrificazione (gravità bassa)", "BASSA"),
         _ => ("NONE", "Nessun allarme attivo", "BASSA")
     };
 }
-

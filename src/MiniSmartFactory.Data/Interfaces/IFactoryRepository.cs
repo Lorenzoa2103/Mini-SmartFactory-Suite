@@ -52,4 +52,12 @@ public interface IFactoryRepository
         string errorMessage,
         int maxAttempts = 5,
         CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<OutboxNotificationRecord>> GetRecentOutboxNotificationsAsync(
+        int maxRows = 30,
+        CancellationToken cancellationToken = default);
+    Task<string> CreateDemoOrderAsync(
+        string machineCode,
+        int targetQuantity = 10,
+        CancellationToken cancellationToken = default);
+    Task ResetDemoDatabaseAsync(CancellationToken cancellationToken = default);
 }

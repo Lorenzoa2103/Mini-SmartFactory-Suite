@@ -1,15 +1,14 @@
 <Window x:Class="MiniSmartFactory.HmiWpf.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Mini-SmartFactory Suite — HMI / SCADA Operatore"
-        Height="760"
-        Width="1080"
-        MinHeight="640"
-        MinWidth="900"
+        Title="Mini-SmartFactory Suite — HMI / SCADA &amp; Laboratorio Testing"
+        Height="840"
+        Width="1180"
+        MinHeight="700"
+        MinWidth="980"
         Background="#1E1E1E">
 
     <Window.Resources>
-        <!-- Stile scuro per le intestazioni delle DataGrid -->
         <Style TargetType="DataGridColumnHeader">
             <Setter Property="Background" Value="#2D2D30" />
             <Setter Property="Foreground" Value="#F0F0F0" />
@@ -29,12 +28,13 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- 1. Intestazione + Indicatori di Connessione Live (PLC & SQL) -->
-        <Border Grid.Row="0" Background="#252526" BorderBrush="#3F3F46" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,12">
+        <!-- 1. Intestazione + 4 Indicatori di Stato Live (PLC, SQL, ERP, n8n) -->
+        <Border Grid.Row="0" Background="#252526" BorderBrush="#3F3F46" BorderThickness="1" CornerRadius="6" Padding="12" Margin="0,0,0,10">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
@@ -49,21 +49,35 @@
                 </StackPanel>
 
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Border Background="#1E1E1E" BorderBrush="#3F3F46" BorderThickness="1" CornerRadius="4" Padding="10,5" Margin="0,0,8,0">
+                    <Border Background="#1E1E1E" BorderBrush="#3F3F46" BorderThickness="1" CornerRadius="4" Padding="9,5" Margin="0,0,6,0">
                         <StackPanel Orientation="Horizontal">
                             <Ellipse Width="10" Height="10" Fill="{Binding PlcStatusBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
                             <TextBlock Text="{Binding PlcStatusText}" Foreground="White" FontWeight="SemiBold" VerticalAlignment="Center" />
                         </StackPanel>
                     </Border>
 
-                    <Border Background="#1E1E1E" BorderBrush="#3F3F46" BorderThickness="1" CornerRadius="4" Padding="10,5" Margin="0,0,10,0">
+                    <Border Background="#1E1E1E" BorderBrush="#3F3F46" BorderThickness="1" CornerRadius="4" Padding="9,5" Margin="0,0,6,0">
                         <StackPanel Orientation="Horizontal">
                             <Ellipse Width="10" Height="10" Fill="{Binding SqlStatusBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
                             <TextBlock Text="{Binding SqlStatusText}" Foreground="White" FontWeight="SemiBold" VerticalAlignment="Center" />
                         </StackPanel>
                     </Border>
 
-                    <Button Content="Aggiorna DB"
+                    <Border Background="#1E1E1E" BorderBrush="#3F3F46" BorderThickness="1" CornerRadius="4" Padding="9,5" Margin="0,0,6,0">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="10" Height="10" Fill="{Binding ErpStatusBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <TextBlock Text="{Binding ErpStatusText}" Foreground="White" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Background="#1E1E1E" BorderBrush="#3F3F46" BorderThickness="1" CornerRadius="4" Padding="9,5" Margin="0,0,10,0">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="10" Height="10" Fill="{Binding N8nStatusBrush}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <TextBlock Text="{Binding N8nStatusText}" Foreground="White" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+
+                    <Button Content="Aggiorna"
                             Command="{Binding RefreshDatabaseCommand}"
                             Background="#007ACC" Foreground="White" FontWeight="Bold"
                             Padding="12,6" BorderThickness="0" Cursor="Hand" />
@@ -71,8 +85,42 @@
             </Grid>
         </Border>
 
-        <!-- 2. Schede Macchine (PRESSA_01 e FORNO_01) -->
-        <ItemsControl Grid.Row="1" ItemsSource="{Binding Machines}" Margin="0,0,0,12">
+        <!-- 2. Barra Laboratorio & Testing (Azioni rapide live su Ordini, DB e Servizi Background) -->
+        <Border Grid.Row="1" Background="#252526" BorderBrush="#3F3F46" BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,0,0,10">
+            <DockPanel LastChildFill="False">
+                <TextBlock DockPanel.Dock="Left" Text="TESTING &amp; SERVIZI:" Foreground="#9CDCFE" FontWeight="Bold"
+                           VerticalAlignment="Center" Margin="0,0,10,0" />
+
+                <WrapPanel DockPanel.Dock="Left" VerticalAlignment="Center">
+                    <Button Content="+ Ordine ERP" Command="{Binding AddDemoErpOrderCommand}"
+                            Background="#1565C0" Foreground="White" FontWeight="SemiBold"
+                            Padding="10,5" Margin="0,0,6,0" BorderThickness="0" Cursor="Hand" />
+                    <Button Content="+ Ordine SQL" Command="{Binding AddDemoSqlOrderCommand}"
+                            Background="#00695C" Foreground="White" FontWeight="SemiBold"
+                            Padding="10,5" Margin="0,0,6,0" BorderThickness="0" Cursor="Hand" />
+                    <Button Content="{Binding PlcToggleButtonText}" Command="{Binding TogglePlcServiceCommand}"
+                            Background="#455A64" Foreground="White" FontWeight="SemiBold"
+                            Padding="10,5" Margin="0,0,6,0" BorderThickness="0" Cursor="Hand" />
+                    <Button Content="{Binding ErpToggleButtonText}" Command="{Binding ToggleErpServiceCommand}"
+                            Background="#455A64" Foreground="White" FontWeight="SemiBold"
+                            Padding="10,5" Margin="0,0,6,0" BorderThickness="0" Cursor="Hand" />
+                    <Button Content="{Binding WorkerToggleButtonText}" Command="{Binding ToggleWorkerServiceCommand}"
+                            Background="#455A64" Foreground="White" FontWeight="SemiBold"
+                            Padding="10,5" Margin="0,0,10,0" BorderThickness="0" Cursor="Hand" />
+                    <Button Content="Pulisci DB (Reset Demo)" Command="{Binding ResetDemoDatabaseCommand}"
+                            Background="#8E24AA" Foreground="White" FontWeight="Bold"
+                            Padding="10,5" Margin="0,0,12,0" BorderThickness="0" Cursor="Hand" />
+                </WrapPanel>
+
+                <CheckBox DockPanel.Dock="Right"
+                          Content="Mantieni servizi attivi alla chiusura"
+                          IsChecked="{Binding KeepServicesRunningOnClose}"
+                          Foreground="#DCDCDC" VerticalAlignment="Center" />
+            </DockPanel>
+        </Border>
+
+        <!-- 3. Schede Macchine (PRESSA_01 e FORNO_01) -->
+        <ItemsControl Grid.Row="2" ItemsSource="{Binding Machines}" Margin="0,0,0,10">
             <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate>
                     <UniformGrid Columns="2" />
@@ -81,10 +129,10 @@
 
             <ItemsControl.ItemTemplate>
                 <DataTemplate>
-                    <Border Background="#252526" BorderBrush="#3F3F46" BorderThickness="1.5" CornerRadius="8" Margin="6" Padding="14">
+                    <Border Background="#252526" BorderBrush="#3F3F46" BorderThickness="1.5" CornerRadius="8" Margin="5" Padding="12">
                         <StackPanel>
                             <!-- Header scheda macchina -->
-                            <Grid Margin="0,0,0,10">
+                            <Grid Margin="0,0,0,8">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="*" />
@@ -121,44 +169,56 @@
                             </Border>
 
                             <!-- Allarme attivo e KPI OEE -->
-                            <TextBlock Text="{Binding ActiveAlarmText}" Foreground="#FFB74D" FontSize="12" FontWeight="SemiBold" Margin="2,0,0,4" TextWrapping="Wrap" />
-                            <TextBlock Text="{Binding OeeSummaryText}" Foreground="#B5CEA8" FontSize="12" Margin="2,0,0,10" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding ActiveAlarmText}" Foreground="#FFB74D" FontSize="12" FontWeight="SemiBold" Margin="2,0,0,3" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding OeeSummaryText}" Foreground="#B5CEA8" FontSize="12" Margin="2,0,0,8" TextWrapping="Wrap" />
 
-                            <!-- Controllo Setpoint -->
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                                <TextBlock Text="Nuovo Setpoint (°C):" Foreground="#CCCCCC" VerticalAlignment="Center" Margin="0,0,8,0" />
+                            <!-- Controllo Setpoint + Reset Contatori -->
+                            <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                <TextBlock Text="Setpoint (°C):" Foreground="#CCCCCC" VerticalAlignment="Center" Margin="0,0,6,0" />
                                 <TextBox Text="{Binding SetpointInputText, UpdateSourceTrigger=PropertyChanged}"
-                                         Width="76" Padding="5,3" Background="#1E1E1E" Foreground="White"
-                                         BorderBrush="#555555" VerticalContentAlignment="Center" Margin="0,0,8,0" />
-                                <Button Content="Applica Setpoint"
+                                         Width="70" Padding="5,3" Background="#1E1E1E" Foreground="White"
+                                         BorderBrush="#555555" VerticalContentAlignment="Center" Margin="0,0,6,0" />
+                                <Button Content="Applica"
                                         Command="{Binding DataContext.ApplySetpointCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                         CommandParameter="{Binding}"
                                         Background="#3A6EA5" Foreground="White" FontWeight="SemiBold"
+                                        Padding="10,4" Margin="0,0,8,0" BorderThickness="0" Cursor="Hand" />
+                                <Button Content="Azzera Contatori"
+                                        Command="{Binding DataContext.ResetCountersCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                        CommandParameter="{Binding}"
+                                        Background="#546E7A" Foreground="White" FontWeight="SemiBold"
                                         Padding="10,4" BorderThickness="0" Cursor="Hand" />
                             </StackPanel>
 
-                            <!-- Comandi operatore Modbus -->
-                            <UniformGrid Columns="4">
+                            <!-- Comandi operatore & test allarmi (Basso vs Alto) -->
+                            <UniformGrid Columns="5">
                                 <Button Content="Avvia"
                                         Command="{Binding DataContext.StartMachineCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                         CommandParameter="{Binding}"
                                         Background="#2E7D32" Foreground="White" FontWeight="Bold"
-                                        Margin="0,0,4,0" Padding="6,7" BorderThickness="0" Cursor="Hand" />
+                                        Margin="0,0,3,0" Padding="4,6" BorderThickness="0" Cursor="Hand" />
                                 <Button Content="Ferma"
                                         Command="{Binding DataContext.StopMachineCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                         CommandParameter="{Binding}"
                                         Background="#C62828" Foreground="White" FontWeight="Bold"
-                                        Margin="2,0" Padding="6,7" BorderThickness="0" Cursor="Hand" />
-                                <Button Content="Reset Allarme"
+                                        Margin="2,0" Padding="4,6" BorderThickness="0" Cursor="Hand" />
+                                <Button Content="Reset All."
                                         Command="{Binding DataContext.ResetAlarmCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                         CommandParameter="{Binding}"
                                         Background="#EF6C00" Foreground="White" FontWeight="Bold"
-                                        Margin="2,0" Padding="6,7" BorderThickness="0" Cursor="Hand" />
-                                <Button Content="Test Allarme"
-                                        Command="{Binding DataContext.TriggerTestAlarmCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                        Margin="2,0" Padding="4,6" BorderThickness="0" Cursor="Hand" />
+                                <Button Content="All. Basso"
+                                        ToolTip="Allarme gravità BASSA (ALM_103): salvato in SQL, NON invia webhook a n8n"
+                                        Command="{Binding DataContext.TriggerLowAlarmCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                         CommandParameter="{Binding}"
-                                        Background="#5C2D91" Foreground="White" FontWeight="Bold"
-                                        Margin="4,0,0,0" Padding="6,7" BorderThickness="0" Cursor="Hand" />
+                                        Background="#8D6E63" Foreground="White" FontWeight="Bold"
+                                        Margin="2,0" Padding="4,6" BorderThickness="0" Cursor="Hand" />
+                                <Button Content="All. Alto"
+                                        ToolTip="Allarme gravità ALTA (ALM_102): salvato in SQL e invia webhook a n8n"
+                                        Command="{Binding DataContext.TriggerHighAlarmCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                        CommandParameter="{Binding}"
+                                        Background="#6A1B9A" Foreground="White" FontWeight="Bold"
+                                        Margin="3,0,0,0" Padding="4,6" BorderThickness="0" Cursor="Hand" />
                             </UniformGrid>
                         </StackPanel>
                     </Border>
@@ -166,9 +226,9 @@
             </ItemsControl.ItemTemplate>
         </ItemsControl>
 
-        <!-- 3. Dati Storici e Gestionali da SQL Server (Storico Allarmi + Ordini di Produzione) -->
-        <TabControl Grid.Row="2" Background="#252526" BorderBrush="#3F3F46">
-            <TabItem Header="Storico Allarmi (SQL Server)">
+        <!-- 4. Schede Inferiori: Storico Allarmi, Ordini, Outbox n8n e Log Servizi Live -->
+        <TabControl Grid.Row="3" Background="#252526" BorderBrush="#3F3F46">
+            <TabItem Header="Storico Allarmi (SQL)">
                 <DataGrid ItemsSource="{Binding AlarmHistory}"
                           AutoGenerateColumns="False"
                           IsReadOnly="True"
@@ -192,7 +252,7 @@
                 </DataGrid>
             </TabItem>
 
-            <TabItem Header="Ordini di Produzione (SQL Server)">
+            <TabItem Header="Ordini di Produzione (SQL)">
                 <DataGrid ItemsSource="{Binding Orders}"
                           AutoGenerateColumns="False"
                           IsReadOnly="True"
@@ -205,21 +265,64 @@
                           HorizontalGridLinesBrush="#3F3F46">
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="Codice Ordine" Binding="{Binding CodiceOrdine}" Width="125" />
-                        <DataGridTextColumn Header="Articolo" Binding="{Binding CodiceArticolo}" Width="140" />
+                        <DataGridTextColumn Header="Articolo" Binding="{Binding CodiceArticolo}" Width="145" />
                         <DataGridTextColumn Header="Macchina" Binding="{Binding CodiceMacchina}" Width="100" />
-                        <DataGridTextColumn Header="Buoni" Binding="{Binding PezziBuoniTotali}" Width="70" />
-                        <DataGridTextColumn Header="Target" Binding="{Binding QuantitaTarget}" Width="70" />
-                        <DataGridTextColumn Header="Scarti" Binding="{Binding PezziScartiTotali}" Width="70" />
+                        <DataGridTextColumn Header="Buoni" Binding="{Binding PezziBuoniTotali}" Width="65" />
+                        <DataGridTextColumn Header="Target" Binding="{Binding QuantitaTarget}" Width="65" />
+                        <DataGridTextColumn Header="Scarti" Binding="{Binding PezziScartiTotali}" Width="65" />
                         <DataGridTextColumn Header="Avanz. %" Binding="{Binding PercentualeCompletamento, StringFormat='{}{0:F1}%'}" Width="85" />
                         <DataGridTextColumn Header="Stato" Binding="{Binding StatoOrdine}" Width="110" />
                         <DataGridCheckBoxColumn Header="ERP Inviato" Binding="{Binding ConsuntivoErpInviato, Mode=OneWay}" Width="90" />
                     </DataGrid.Columns>
                 </DataGrid>
             </TabItem>
+
+            <TabItem Header="Outbox n8n (SQL)">
+                <DataGrid ItemsSource="{Binding OutboxNotifications}"
+                          AutoGenerateColumns="False"
+                          IsReadOnly="True"
+                          Background="#252526"
+                          RowBackground="#1E1E1E"
+                          AlternatingRowBackground="#2A2A2D"
+                          Foreground="White"
+                          HeadersVisibility="Column"
+                          GridLinesVisibility="Horizontal"
+                          HorizontalGridLinesBrush="#3F3F46">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="55" />
+                        <DataGridTextColumn Header="Evento" Binding="{Binding TipoEvento}" Width="135" />
+                        <DataGridTextColumn Header="Chiave" Binding="{Binding ChiaveIdempotenza}" Width="130" />
+                        <DataGridTextColumn Header="Stato" Binding="{Binding Stato}" Width="85" />
+                        <DataGridTextColumn Header="Tent." Binding="{Binding Tentativi}" Width="55" />
+                        <DataGridTextColumn Header="Inviato (UTC)" Binding="{Binding InviatoIl, StringFormat='dd/MM HH:mm:ss', TargetNullValue='—'}" Width="115" />
+                        <DataGridTextColumn Header="Ultimo Errore" Binding="{Binding UltimoErrore, TargetNullValue='—'}" Width="*" />
+                    </DataGrid.Columns>
+                </DataGrid>
+            </TabItem>
+
+            <TabItem Header="Log Servizi (Live)">
+                <Grid Background="#141414">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <StackPanel Grid.Row="0" Orientation="Horizontal" HorizontalAlignment="Right" Margin="6">
+                        <Button Content="Pulisci Log" Command="{Binding ClearServiceLogsCommand}"
+                                Background="#3F3F46" Foreground="White" Padding="10,3" BorderThickness="0" Cursor="Hand" />
+                    </StackPanel>
+                    <ListBox Grid.Row="1"
+                             ItemsSource="{Binding ServiceLogs}"
+                             Background="#141414"
+                             Foreground="#D4D4D4"
+                             BorderThickness="0"
+                             FontFamily="Consolas"
+                             FontSize="12" />
+                </Grid>
+            </TabItem>
         </TabControl>
 
-        <!-- 4. Barra di stato inferiore per esito comandi ed eventuali errori -->
-        <Border Grid.Row="3" Background="#252526" BorderBrush="#3F3F46" BorderThickness="1" CornerRadius="4" Padding="10,6" Margin="0,10,0,0">
+        <!-- 5. Barra di stato inferiore -->
+        <Border Grid.Row="4" Background="#252526" BorderBrush="#3F3F46" BorderThickness="1" CornerRadius="4" Padding="10,6" Margin="0,8,0,0">
             <TextBlock Text="{Binding StatusMessage}" Foreground="#DCDCDC" FontSize="12" TextTrimming="CharacterEllipsis" />
         </Border>
     </Grid>

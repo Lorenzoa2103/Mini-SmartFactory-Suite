@@ -24,6 +24,7 @@
     <File Path="n8n/smartfactory-webhook-workflow.json" />
   </Folder>
   <Folder Name="/04 - Script e Collaudo/">
+    <File Path="scripts/publish-suite.ps1" />
     <File Path="scripts/verify-suite.ps1" />
   </Folder>
 </Solution>

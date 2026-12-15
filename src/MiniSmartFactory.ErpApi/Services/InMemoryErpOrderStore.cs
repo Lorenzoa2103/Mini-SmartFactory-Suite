@@ -11,6 +11,7 @@ public sealed class InMemoryErpOrderStore
 {
     private readonly object _sync = new();
     private readonly Dictionary<string, ErpOrderState> _orders = new(StringComparer.OrdinalIgnoreCase);
+    private int _demoSequence = 200;
 
     public InMemoryErpOrderStore()
     {
@@ -138,6 +139,47 @@ public sealed class InMemoryErpOrderStore
     private void SeedOrder(ErpOrderState order)
     {
         _orders[order.OrderCode] = order;
+    }
+
+    /// <summary>
+    /// Crea al volo un nuovo ordine pendente demo (usato dal pannello Testing della HMI).
+    /// </summary>
+    public ErpPendingOrderDto CreateDemoOrder(string? machineCode = null, int targetQuantity = 10)
+    {
+        int clampedTarget = Math.Clamp(targetQuantity, 1, 500);
+        var now = DateTime.UtcNow;
+
+        lock (_sync)
+        {
+            _demoSequence++;
+            string resolvedMachine = string.IsNullOrWhiteSpace(machineCode)
+                ? (_demoSequence % 2 == 1 ? SuiteDefaults.PressMachineCode : SuiteDefaults.OvenMachineCode)
+                : machineCode.Trim().ToUpperInvariant();
+
+            string orderCode = $"ORD-ERP-{_demoSequence}";
+            string itemCode = resolvedMachine == SuiteDefaults.PressMachineCode
+                ? $"ART-PIASTRA-{_demoSequence}"
+                : $"ART-ALBERO-{_demoSequence}";
+
+            var created = new ErpOrderState
+            {
+                OrderCode = orderCode,
+                ItemCode = itemCode,
+                MachineCode = resolvedMachine,
+                TargetQuantity = clampedTarget,
+                Status = "PENDING",
+                CreatedAtUtc = now
+            };
+
+            _orders[orderCode] = created;
+
+            return new ErpPendingOrderDto(
+                created.OrderCode,
+                created.ItemCode,
+                created.MachineCode,
+                created.TargetQuantity,
+                created.CreatedAtUtc);
+        }
     }
 }
 

@@ -90,4 +90,22 @@ app.MapPost("/api/erp/orders/{orderCode}/complete", (
 // Endpoint di supporto per ispezionare da browser tutti gli ordini (PENDING + COMPLETED)
 app.MapGet("/api/erp/orders", (InMemoryErpOrderStore store) => Results.Ok(store.GetAllOrders()));
 
+// Endpoint di supporto per creare al volo un nuovo ordine demo pendente dal pannello Testing della HMI
+app.MapPost("/api/erp/orders/demo", (
+    string? machineCode,
+    int? targetQuantity,
+    InMemoryErpOrderStore store,
+    ILogger<Program> logger) =>
+{
+    var created = store.CreateDemoOrder(machineCode, targetQuantity ?? 10);
+    logger.LogInformation(
+        "[ERP] Creato nuovo ordine demo pendente: {OrderCode} ({ItemCode}) -> {MachineCode}, target={Target}.",
+        created.OrderCode,
+        created.ItemCode,
+        created.MachineCode,
+        created.TargetQuantity);
+
+    return Results.Ok(created);
+});
+
 app.Run();

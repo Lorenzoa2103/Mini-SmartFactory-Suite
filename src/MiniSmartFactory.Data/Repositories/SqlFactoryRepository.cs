@@ -566,6 +566,115 @@ public sealed class SqlFactoryRepository : IFactoryRepository
         await connection.ExecuteAsync(command);
     }
 
+    public async Task<IReadOnlyList<OutboxNotificationRecord>> GetRecentOutboxNotificationsAsync(
+        int maxRows = 30,
+        CancellationToken cancellationToken = default)
+    {
+        const string sql = """
+            SELECT TOP (@MaxRows)
+                Id, TipoEvento, ChiaveIdempotenza, PayloadJson, Stato, Tentativi, UltimoErrore, CreatoIl, InviatoIl
+            FROM dbo.NotificheOutbox
+            ORDER BY Id DESC;
+            """;
+
+        await using var connection = _connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        var command = new CommandDefinition(
+            commandText: sql,
+            parameters: new { MaxRows = Math.Max(1, maxRows) },
+            cancellationToken: cancellationToken);
+
+        var rows = await connection.QueryAsync<OutboxNotificationRecord>(command);
+        return rows.AsList();
+    }
+
+    public async Task<string> CreateDemoOrderAsync(
+        string machineCode,
+        int targetQuantity = 10,
+        CancellationToken cancellationToken = default)
+    {
+        string orderCode = $"ORD-HMI-{DateTime.UtcNow:HHmmss}";
+        string itemCode = machineCode == "PRESSA_01" ? "ART-PIASTRA-TEST" : "ART-ALBERO-TEST";
+
+        const string sql = """
+            DECLARE @IdMacchina INT = (SELECT Id FROM dbo.Macchine WHERE Codice = @CodiceMacchina AND Attiva = 1);
+            IF @IdMacchina IS NULL
+            BEGIN
+                THROW 50010, 'Macchina non trovata in dbo.Macchine.', 1;
+            END
+
+            INSERT INTO dbo.OrdiniProduzione (CodiceOrdine, CodiceArticolo, IdMacchina, QuantitaTarget, Stato)
+            VALUES (@CodiceOrdine, @CodiceArticolo, @IdMacchina, @QuantitaTarget, N'PENDING');
+            """;
+
+        await using var connection = _connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        var command = new CommandDefinition(
+            commandText: sql,
+            parameters: new
+            {
+                CodiceMacchina = machineCode,
+                CodiceOrdine = orderCode,
+                CodiceArticolo = itemCode,
+                QuantitaTarget = Math.Clamp(targetQuantity, 1, 500)
+            },
+            cancellationToken: cancellationToken);
+
+        await connection.ExecuteAsync(command);
+        return orderCode;
+    }
+
+    public async Task ResetDemoDatabaseAsync(CancellationToken cancellationToken = default)
+    {
+        // Ripristina i dati transazionali allo stato pulito di demo (mantiene intatta l'anagrafica dbo.Macchine).
+        const string sql = """
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
+
+            DELETE FROM dbo.LogProduzione;
+            DELETE FROM dbo.Allarmi;
+            DELETE FROM dbo.NotificheOutbox;
+            DELETE FROM dbo.OrdiniProduzione;
+
+            DECLARE @IdPressa INT = (SELECT Id FROM dbo.Macchine WHERE Codice = N'PRESSA_01');
+            DECLARE @IdForno  INT = (SELECT Id FROM dbo.Macchine WHERE Codice = N'FORNO_01');
+
+            IF @IdPressa IS NOT NULL
+            BEGIN
+                INSERT INTO dbo.OrdiniProduzione (CodiceOrdine, CodiceArticolo, IdMacchina, QuantitaTarget, Stato, IniziatoIl)
+                VALUES (N'ORD-2026-001', N'ART-PIASTRA-A1', @IdPressa, 100, N'IN_PROGRESS', SYSUTCDATETIME());
+            END
+
+            IF @IdForno IS NOT NULL
+            BEGIN
+                INSERT INTO dbo.OrdiniProduzione (CodiceOrdine, CodiceArticolo, IdMacchina, QuantitaTarget, Stato, IniziatoIl)
+                VALUES (N'ORD-2026-002', N'ART-ALBERO-B2', @IdForno, 80, N'IN_PROGRESS', SYSUTCDATETIME());
+
+                INSERT INTO dbo.Allarmi (IdMacchina, CodiceAllarme, Descrizione, Gravita, Stato, DataInizio, DataFine)
+                VALUES
+                (
+                    @IdForno,
+                    N'ALM_DEMO_01',
+                    N'Test iniziale sensore temperatura forno (evento dimostrativo)',
+                    N'MEDIA',
+                    N'RIENTRATO',
+                    DATEADD(MINUTE, -30, SYSUTCDATETIME()),
+                    DATEADD(MINUTE, -25, SYSUTCDATETIME())
+                );
+            END
+
+            COMMIT TRANSACTION;
+            """;
+
+        await using var connection = _connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+
+        var command = new CommandDefinition(sql, cancellationToken: cancellationToken);
+        await connection.ExecuteAsync(command);
+    }
+
     private sealed class OeeAggregateRow
     {
         public string MachineCode { get; set; } = string.Empty;

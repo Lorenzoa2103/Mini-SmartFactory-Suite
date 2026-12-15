@@ -107,7 +107,12 @@ public sealed class SimulatedMachine
             case PlcCommand.TriggerTestAlarm:
                 State = MachineState.Alarm;
                 AlarmCode = PlcAlarmCode.ManualTestAlarm;
-                return $"[{MachineCode}] Allarme di collaudo attivato ({AlarmCode}) -> Stato: ALARM.";
+                return $"[{MachineCode}] Allarme ALTA gravità attivato ({AlarmCode}) -> Stato: ALARM.";
+
+            case PlcCommand.TriggerLowAlarm:
+                State = MachineState.Alarm;
+                AlarmCode = PlcAlarmCode.LowMaintenanceWarning;
+                return $"[{MachineCode}] Allarme BASSA gravità attivato ({AlarmCode}) -> Stato: ALARM.";
 
             default:
                 return null;
