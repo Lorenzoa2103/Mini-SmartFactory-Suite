@@ -7,6 +7,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
+    <!-- Condivide lo stesso ID User Secrets locale del MesWorker -->
+    <UserSecretsId>MiniSmartFactory-Suite-LocalSecrets</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>
@@ -15,4 +17,3 @@
   </ItemGroup>
 
 </Project>
-
