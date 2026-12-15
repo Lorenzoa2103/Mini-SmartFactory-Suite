@@ -361,3 +361,7 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+
+# Mini-SmartFactory Suite: configurazioni locali (connection string, URL/token webhook)
+appsettings.Local.json
+**/appsettings.Local.json
