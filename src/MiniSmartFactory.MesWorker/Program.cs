@@ -33,9 +33,14 @@ if (args.Contains("--test-webhook", StringComparer.OrdinalIgnoreCase))
     return;
 }
 
-// 1. Crea il Generic Host (.NET) e carica configurazioni in ordine di priorità crescente:
+// 1. Crea il Generic Host (.NET) con ContentRootPath = cartella dell'eseguibile (funziona da qualsiasi directory e come Windows Service)
+//    e carica configurazioni in ordine di priorità crescente:
 //    appsettings.json -> appsettings.Local.json (ignorato da Git) -> User Secrets -> Variabili d'ambiente
-var builder = Host.CreateApplicationBuilder(args);
+var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
+{
+    Args = args,
+    ContentRootPath = AppContext.BaseDirectory
+});
 
 builder.Configuration
     .AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: false)

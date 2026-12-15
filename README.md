@@ -2,7 +2,6 @@
 
 Simulazione locale end-to-end di una linea di fabbrica digitale costruita con **.NET 10 / C#**, **SQL Server**, **Modbus TCP (FluentModbus)**, **ASP.NET Core Minimal API**, **WPF (MVVM)** e **n8n su Docker Compose**.
 
-> **Nota didattica e di sicurezza:** questo progetto è pensato per esecuzione **esclusivamente locale** (`localhost` / `127.0.0.1`). Non collegare il simulatore a PLC o impianti reali e non esporre database, Modbus TCP o webhook locali su Internet.
 
 ---
 
@@ -96,7 +95,7 @@ Crea **`src/MiniSmartFactory.MesWorker/appsettings.Local.json`**:
 ```json
 {
   "ConnectionStrings": {
-    "MiniSmartFactoryDb": "Server=localhost;Database=MiniSmartFactoryDB;Trusted_Connection=True;TrustServerCertificate=True;"
+    "MiniSmartFactoryDb": "..."
   },
   "MesWorker": {
     "N8nWebhookUrl": "http://localhost:5678/webhook/smartfactory-events"
@@ -108,7 +107,7 @@ Crea **`src/MiniSmartFactory.HmiWpf/appsettings.Local.json`**:
 ```json
 {
   "ConnectionStrings": {
-    "MiniSmartFactoryDb": "Server=localhost;Database=MiniSmartFactoryDB;Trusted_Connection=True;TrustServerCertificate=True;"
+    "MiniSmartFactoryDb": "..."
   }
 }
 ```
