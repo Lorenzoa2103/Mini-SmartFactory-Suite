@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/Elementi di soluzione/">
     <File Path="ConcettiTeorici.md" />
+    <File Path="DocumentazioneTecnica.html" />
     <File Path="README.md" />
   </Folder>
   <Folder Name="/00 - Database (SQL)/">

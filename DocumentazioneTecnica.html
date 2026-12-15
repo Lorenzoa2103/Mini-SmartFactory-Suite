@@ -1,0 +1,1115 @@
+<!DOCTYPE html>
+<html lang="it" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mini-SmartFactory Suite — Documentazione Tecnica</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --bg-elev: #111827;
+      --bg-card: #162033;
+      --bg-code: #0a0f1c;
+      --border: #26344d;
+      --text: #e2e8f0;
+      --text-muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-2: #34d399;
+      --accent-warn: #fbbf24;
+      --accent-err: #f87171;
+      --accent-purple: #c084fc;
+      --shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+      --radius: 12px;
+      --sidebar-w: 280px;
+    }
+
+    [data-theme="light"] {
+      --bg: #f8fafc;
+      --bg-elev: #ffffff;
+      --bg-card: #ffffff;
+      --bg-code: #0f172a;
+      --border: #dbe4f0;
+      --text: #0f172a;
+      --text-muted: #475569;
+      --accent: #0284c7;
+      --accent-2: #059669;
+      --accent-warn: #d97706;
+      --accent-err: #dc2626;
+      --accent-purple: #7c3aed;
+      --shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      display: flex;
+      min-height: 100vh;
+    }
+
+    /* Sidebar */
+    .sidebar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: var(--sidebar-w);
+      height: 100vh;
+      background: var(--bg-elev);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      z-index: 50;
+      overflow-y: auto;
+    }
+    .brand {
+      padding: 20px 18px 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    .brand-badge {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--accent);
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      padding: 3px 8px;
+      border-radius: 999px;
+      margin-bottom: 8px;
+    }
+    .brand h1 { font-size: 17px; font-weight: 800; letter-spacing: -0.02em; }
+    .brand p { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+
+    .sidebar-controls {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .search-input {
+      flex: 1;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 12.5px;
+      outline: none;
+    }
+    .search-input:focus { border-color: var(--accent); }
+    .theme-btn {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 7px 10px;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .theme-btn:hover { border-color: var(--accent); }
+
+    .nav-group { padding: 14px 12px 6px; }
+    .nav-label {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      padding: 0 8px 6px;
+    }
+    .nav-link {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 10px;
+      border-radius: 8px;
+      color: var(--text-muted);
+      text-decoration: none;
+      font-size: 13.5px;
+      font-weight: 500;
+      margin-bottom: 2px;
+      transition: background 0.15s, color 0.15s;
+    }
+    .nav-link:hover { background: rgba(56, 189, 248, 0.08); color: var(--text); }
+    .nav-link.active {
+      background: rgba(56, 189, 248, 0.16);
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    /* Main Content */
+    .main {
+      margin-left: var(--sidebar-w);
+      flex: 1;
+      padding: 36px 48px 80px;
+      max-width: 1240px;
+    }
+
+    .hero {
+      background: linear-gradient(135deg, rgba(56, 189, 248, 0.14), rgba(192, 132, 252, 0.10) 55%, rgba(52, 211, 153, 0.10));
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 32px;
+      box-shadow: var(--shadow);
+      margin-bottom: 28px;
+    }
+    .hero h2 { font-size: 32px; font-weight: 800; letter-spacing: -0.03em; margin-bottom: 10px; }
+    .hero p { font-size: 15.5px; color: var(--text-muted); max-width: 820px; }
+
+    .pill-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+    .pill {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 14px;
+      margin: 22px 0 32px;
+    }
+    .kpi-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+    }
+    .kpi-num { font-size: 26px; font-weight: 800; color: var(--accent); line-height: 1.1; }
+    .kpi-title { font-size: 12.5px; color: var(--text-muted); margin-top: 4px; font-weight: 600; }
+
+    section { margin-bottom: 48px; scroll-margin-top: 24px; }
+    section > h3 {
+      font-size: 22px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 18px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    h4 { font-size: 16px; font-weight: 700; margin: 20px 0 10px; color: var(--accent); }
+    p { margin-bottom: 12px; }
+
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px 22px;
+      margin-bottom: 16px;
+      box-shadow: var(--shadow);
+    }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+
+    .callout {
+      border-left: 4px solid var(--accent);
+      background: rgba(56, 189, 248, 0.08);
+      padding: 14px 16px;
+      border-radius: 0 10px 10px 0;
+      margin: 14px 0;
+      font-size: 14px;
+    }
+    .callout.warn { border-left-color: var(--accent-warn); background: rgba(251, 191, 36, 0.09); }
+    .callout.ok { border-left-color: var(--accent-2); background: rgba(52, 211, 153, 0.09); }
+
+    /* Screenshot preview */
+    .preview-box {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      background: #0f172a;
+      cursor: zoom-in;
+      transition: transform 0.18s;
+    }
+    .preview-box:hover { transform: translateY(-2px); border-color: var(--accent); }
+    .preview-box img { display: block; width: 100%; height: auto; }
+    .preview-caption {
+      padding: 10px 14px;
+      font-size: 12.5px;
+      color: var(--text-muted);
+      background: var(--bg-elev);
+      border-top: 1px solid var(--border);
+    }
+
+    /* Tables */
+    .table-wrap { overflow-x: auto; margin: 14px 0; border: 1px solid var(--border); border-radius: 10px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); }
+    th { background: var(--bg-elev); font-weight: 700; color: var(--text); font-size: 12.5px; text-transform: uppercase; letter-spacing: 0.04em; }
+    tr:last-child td { border-bottom: none; }
+    code {
+      font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+      font-size: 0.88em;
+      background: rgba(56, 189, 248, 0.12);
+      color: var(--accent);
+      padding: 2px 6px;
+      border-radius: 5px;
+    }
+
+    /* Code blocks */
+    .code-block {
+      background: var(--bg-code);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      margin: 14px 0;
+      overflow: hidden;
+    }
+    .code-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 14px;
+      background: rgba(255, 255, 255, 0.04);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 12px;
+      color: #94a3b8;
+      font-family: Consolas, monospace;
+    }
+    .copy-btn {
+      background: rgba(56, 189, 248, 0.15);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      color: #38bdf8;
+      border-radius: 6px;
+      padding: 3px 10px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .copy-btn:hover { background: rgba(56, 189, 248, 0.28); }
+    pre {
+      padding: 14px 16px;
+      overflow-x: auto;
+      font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+      font-size: 12.8px;
+      line-height: 1.55;
+      color: #e2e8f0;
+    }
+
+    /* HTTP Method badges */
+    .method {
+      display: inline-block;
+      font-family: Consolas, monospace;
+      font-size: 11.5px;
+      font-weight: 800;
+      padding: 2px 8px;
+      border-radius: 5px;
+      margin-right: 6px;
+    }
+    .method.get { background: rgba(52, 211, 153, 0.18); color: #34d399; border: 1px solid rgba(52, 211, 153, 0.4); }
+    .method.post { background: rgba(56, 189, 248, 0.18); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.4); }
+
+    /* Interactive File Tree */
+    .tree-toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    .filter-btn {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      padding: 5px 11px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .filter-btn.active, .filter-btn:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+      background: rgba(56, 189, 248, 0.12);
+    }
+    .tree {
+      font-family: "Cascadia Code", Consolas, monospace;
+      font-size: 13px;
+      background: var(--bg-code);
+      color: #e2e8f0;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .tree details { margin-left: 14px; }
+    .tree > details { margin-left: 0; }
+    .tree summary {
+      cursor: pointer;
+      padding: 4px 6px;
+      border-radius: 6px;
+      font-weight: 700;
+      color: #7dd3fc;
+      list-style: none;
+    }
+    .tree summary::before { content: "▸ "; color: #64748b; }
+    .tree details[open] > summary::before { content: "▾ "; color: #38bdf8; }
+    .tree summary:hover { background: rgba(255, 255, 255, 0.05); }
+    .tree-file {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 4px 8px 4px 22px;
+      border-radius: 5px;
+      border-bottom: 1px dashed rgba(148, 163, 184, 0.1);
+    }
+    .tree-file:hover { background: rgba(56, 189, 248, 0.08); }
+    .tree-desc { color: #94a3b8; font-family: "Segoe UI", sans-serif; font-size: 12px; text-align: right; }
+
+    /* SVG Diagram wrapper */
+    .diagram-box {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      overflow-x: auto;
+      margin: 14px 0;
+    }
+    .diagram-box svg { width: 100%; height: auto; display: block; min-width: 680px; }
+
+    /* Lightbox */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.88);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 200;
+      padding: 24px;
+      cursor: zoom-out;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox img { max-width: 95vw; max-height: 92vh; border-radius: 10px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6); }
+
+    ul.checklist { list-style: none; padding-left: 0; }
+    ul.checklist li { padding: 5px 0 5px 24px; position: relative; }
+    ul.checklist li::before { content: "✓"; position: absolute; left: 0; color: var(--accent-2); font-weight: 800; }
+
+    @media (max-width: 960px) {
+      .sidebar { position: static; width: 100%; height: auto; border-right: none; border-bottom: 1px solid var(--border); }
+      body { flex-direction: column; }
+      .main { margin-left: 0; padding: 22px 18px 60px; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Sidebar di navigazione -->
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="brand-badge">Documentazione Tecnica v1.0</span>
+      <h1>Mini-SmartFactory Suite</h1>
+      <p>.NET 10 · SQL Server · Modbus · WPF · Docker</p>
+    </div>
+
+    <div class="sidebar-controls">
+      <input id="navSearch" class="search-input" type="search" placeholder="Filtra sezioni..." aria-label="Filtra sezioni" />
+      <button id="themeToggle" class="theme-btn" type="button" title="Cambia tema">Tema</button>
+    </div>
+
+    <nav id="sidebarNav">
+      <div class="nav-group">
+        <div class="nav-label">Panoramica</div>
+        <a class="nav-link active" href="#overview">1. Overview Generale</a>
+        <a class="nav-link" href="#architettura">2. Architettura &amp; Flussi</a>
+        <a class="nav-link" href="#file-tree">3. File Tree Interattivo</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-label">Sottosistemi</div>
+        <a class="nav-link" href="#database">4. SQL Server &amp; Schema ER</a>
+        <a class="nav-link" href="#modbus">5. PLC Simulator &amp; Modbus TCP</a>
+        <a class="nav-link" href="#mes-worker">6. MES Worker, Delta &amp; OEE</a>
+        <a class="nav-link" href="#erp-api">7. Mock ERP REST API</a>
+        <a class="nav-link" href="#hmi-wpf">8. HMI WPF, MVVM &amp; All-in-One</a>
+        <a class="nav-link" href="#n8n-docker">9. Automazione n8n &amp; Docker</a>
+      </div>
+      <div class="nav-group">
+        <div class="nav-label">Operatività</div>
+        <a class="nav-link" href="#guide">10. Setup, Build &amp; Windows Service</a>
+        <a class="nav-link" href="#collaudo">11. Collaudo, Resilienza &amp; Demo</a>
+      </div>
+    </nav>
+  </aside>
+
+  <!-- Contenuto principale -->
+  <main class="main">
+    <!-- 1. OVERVIEW -->
+    <section id="overview">
+      <div class="hero">
+        <h2>Mini-SmartFactory Suite</h2>
+        <p>
+          Suite industriale locale completa che simula una linea produttiva digitale a due macchine
+          (<code>PRESSA_01</code> e <code>FORNO_01</code>): acquisizione <strong>Modbus TCP</strong>,
+          servizio <strong>MES in background</strong> (pronto come Windows Service), persistenza transazionale su
+          <strong>SQL Server</strong>, integrazione <strong>ERP REST</strong> idempotente,
+          supervisione desktop <strong>HMI/SCADA WPF (MVVM)</strong> con orchestratore All-in-One e notifiche
+          <strong>webhook n8n</strong> su <strong>Docker Compose</strong>.
+        </p>
+        <div class="pill-row">
+          <span class="pill">.NET 10 / C# 13</span>
+          <span class="pill">FluentModbus 5.3.2</span>
+          <span class="pill">SQL Server + Dapper + ADO.NET</span>
+          <span class="pill">ASP.NET Core Minimal API</span>
+          <span class="pill">WPF MVVM</span>
+          <span class="pill">Serilog</span>
+          <span class="pill">Docker + n8n</span>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card"><div class="kpi-num">6</div><div class="kpi-title">Progetti .NET (2 DLL + 4 EXE)</div></div>
+        <div class="kpi-card"><div class="kpi-num">5</div><div class="kpi-title">Tabelle SQL + 2 Viste + 1 SP</div></div>
+        <div class="kpi-card"><div class="kpi-num">2</div><div class="kpi-title">Unità PLC (PRESSA_01, FORNO_01)</div></div>
+        <div class="kpi-card"><div class="kpi-num">6/6</div><div class="kpi-title">Controlli automatici verify-suite</div></div>
+        <div class="kpi-card"><div class="kpi-num">16 MB</div><div class="kpi-title">Suite dist/ completa su GitHub</div></div>
+      </div>
+
+      <div class="preview-box" id="hmiPreviewBox" title="Clicca per ingrandire lo screenshot">
+        <img src="docs/hmi-preview.jpg" alt="Dashboard HMI SCADA Mini-SmartFactory Suite" />
+        <div class="preview-caption">
+          Screenshot reale della dashboard <strong>MiniSmartFactory.HmiWpf</strong>: 4 LED di stato live (<code>PLC</code>, <code>SQL</code>, <code>ERP</code>, <code>n8n</code>), barra Testing &amp; Servizi, schede <code>PRESSA_01</code>/<code>FORNO_01</code> con OEE e storico SQL. <em>(Clicca sull'immagine per ingrandire)</em>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. ARCHITETTURA -->
+    <section id="architettura">
+      <h3>2. Architettura &amp; Flussi di Comunicazione</h3>
+      <p>
+        Il sistema adotta una separazione netta dei processi e delle responsabilità: il <strong>PLC simulato</strong>
+        mantiene lo stato fisico e accetta comandi, il <strong>MES Worker</strong> acquisisce e persiste in autonomia
+        anche a HMI chiusa, <strong>SQL Server</strong> garantisce l'integrità transazionale, <strong>ErpApi</strong>
+        simula lo scambio ordini/consuntivi, <strong>n8n</strong> gestisce le notifiche e la <strong>HMI WPF</strong>
+        offre supervisione, comandi e orchestrazione All-in-One.
+      </p>
+
+      <div class="diagram-box">
+        <svg viewBox="0 0 980 390" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Diagramma architetturale Mini-SmartFactory Suite">
+          <defs>
+            <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#38bdf8" />
+            </marker>
+            <marker id="arrowGreen" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#34d399" />
+            </marker>
+            <marker id="arrowPurple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#c084fc" />
+            </marker>
+          </defs>
+
+          <!-- Box PLC -->
+          <rect x="20" y="36" width="215" height="106" rx="12" fill="#162033" stroke="#38bdf8" stroke-width="2" />
+          <text x="127" y="64" text-anchor="middle" fill="#38bdf8" font-size="14" font-weight="700">PlcSimulator (.exe)</text>
+          <text x="127" y="86" text-anchor="middle" fill="#e2e8f0" font-size="12">Modbus TCP 127.0.0.1:5020</text>
+          <text x="127" y="106" text-anchor="middle" fill="#94a3b8" font-size="11">Unit 1: PRESSA_01 | Unit 2: FORNO_01</text>
+          <text x="127" y="126" text-anchor="middle" fill="#94a3b8" font-size="11">Holding Regs 0..6 + Coils 0..2</text>
+
+          <!-- Box MES Worker -->
+          <rect x="365" y="30" width="250" height="118" rx="12" fill="#162033" stroke="#34d399" stroke-width="2" />
+          <text x="490" y="58" text-anchor="middle" fill="#34d399" font-size="14" font-weight="700">MesWorker (.exe / WinService)</text>
+          <text x="490" y="80" text-anchor="middle" fill="#e2e8f0" font-size="12">BackgroundService + Serilog</text>
+          <text x="490" y="100" text-anchor="middle" fill="#94a3b8" font-size="11">Polling 2s · Delta/Reset/Rollover</text>
+          <text x="490" y="120" text-anchor="middle" fill="#94a3b8" font-size="11">Transizioni Allarmi · OEE · Outbox</text>
+
+          <!-- Box ERP API -->
+          <rect x="745" y="36" width="215" height="106" rx="12" fill="#162033" stroke="#fbbf24" stroke-width="2" />
+          <text x="852" y="64" text-anchor="middle" fill="#fbbf24" font-size="14" font-weight="700">ErpApi (.exe)</text>
+          <text x="852" y="86" text-anchor="middle" fill="#e2e8f0" font-size="12">HTTP http://localhost:5055</text>
+          <text x="852" y="106" text-anchor="middle" fill="#94a3b8" font-size="11">GET /api/erp/orders/pending</text>
+          <text x="852" y="126" text-anchor="middle" fill="#94a3b8" font-size="11">POST /orders/{code}/complete</text>
+
+          <!-- Box HMI WPF -->
+          <rect x="20" y="246" width="245" height="116" rx="12" fill="#162033" stroke="#38bdf8" stroke-width="2" />
+          <text x="142" y="274" text-anchor="middle" fill="#38bdf8" font-size="14" font-weight="700">HmiWpf (.exe — WPF MVVM)</text>
+          <text x="142" y="296" text-anchor="middle" fill="#e2e8f0" font-size="12">Dashboard Operatore + Testing</text>
+          <text x="142" y="316" text-anchor="middle" fill="#94a3b8" font-size="11">4 LED Live · Comandi &amp; Setpoint</text>
+          <text x="142" y="336" text-anchor="middle" fill="#94a3b8" font-size="11">Orchestratore Background + Log</text>
+
+          <!-- Box SQL Server -->
+          <rect x="375" y="246" width="230" height="116" rx="12" fill="#162033" stroke="#34d399" stroke-width="2" />
+          <text x="490" y="274" text-anchor="middle" fill="#34d399" font-size="14" font-weight="700">SQL Server (localhost)</text>
+          <text x="490" y="296" text-anchor="middle" fill="#e2e8f0" font-size="12">MiniSmartFactoryDB</text>
+          <text x="490" y="316" text-anchor="middle" fill="#94a3b8" font-size="11">Macchine · Ordini · LogProduzione</text>
+          <text x="490" y="336" text-anchor="middle" fill="#94a3b8" font-size="11">Allarmi · NotificheOutbox · SP</text>
+
+          <!-- Box n8n Docker -->
+          <rect x="745" y="246" width="215" height="116" rx="12" fill="#162033" stroke="#c084fc" stroke-width="2" />
+          <text x="852" y="274" text-anchor="middle" fill="#c084fc" font-size="14" font-weight="700">n8n (Docker Compose)</text>
+          <text x="852" y="296" text-anchor="middle" fill="#e2e8f0" font-size="12">http://127.0.0.1:5678</text>
+          <text x="852" y="316" text-anchor="middle" fill="#94a3b8" font-size="11">POST /webhook/smartfactory-events</text>
+          <text x="852" y="336" text-anchor="middle" fill="#94a3b8" font-size="11">Switch Allarme / Soglia Scarti</text>
+
+          <!-- Frecce -->
+          <line x1="235" y1="89" x2="365" y2="89" stroke="#38bdf8" stroke-width="2" marker-start="url(#arrow)" marker-end="url(#arrow)" />
+          <text x="300" y="79" text-anchor="middle" fill="#7dd3fc" font-size="11" font-weight="600">Modbus TCP</text>
+
+          <line x1="615" y1="89" x2="745" y2="89" stroke="#38bdf8" stroke-width="2" marker-start="url(#arrow)" marker-end="url(#arrow)" />
+          <text x="680" y="79" text-anchor="middle" fill="#fbbf24" font-size="11" font-weight="600">REST JSON</text>
+
+          <line x1="490" y1="148" x2="490" y2="246" stroke="#34d399" stroke-width="2" marker-end="url(#arrowGreen)" />
+          <text x="548" y="200" text-anchor="middle" fill="#34d399" font-size="11" font-weight="600">SP + Outbox</text>
+
+          <line x1="127" y1="246" x2="127" y2="142" stroke="#38bdf8" stroke-width="2" marker-start="url(#arrow)" marker-end="url(#arrow)" />
+          <text x="193" y="200" text-anchor="middle" fill="#7dd3fc" font-size="11" font-weight="600">Comandi &amp; Live</text>
+
+          <line x1="265" y1="304" x2="375" y2="304" stroke="#34d399" stroke-width="2" marker-end="url(#arrowGreen)" />
+          <text x="320" y="294" text-anchor="middle" fill="#34d399" font-size="11" font-weight="600">Storico / OEE</text>
+
+          <path d="M 615 125 L 745 275" stroke="#c084fc" stroke-width="2" fill="none" marker-end="url(#arrowPurple)" />
+          <text x="714" y="196" text-anchor="middle" fill="#c084fc" font-size="11" font-weight="600">Webhook POST</text>
+        </svg>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h4>Separazione Librerie vs Eseguibili</h4>
+          <ul class="checklist">
+            <li><strong>MiniSmartFactory.Contracts (DLL):</strong> tipi puri condivisi senza dipendenze SQL o UI.</li>
+            <li><strong>MiniSmartFactory.Data (DLL):</strong> accesso SQL Server dietro l'interfaccia <code>IFactoryRepository</code>.</li>
+            <li><strong>4 Applicazioni EXE:</strong> processi autonomi comunicanti solo via contratti di rete/DB.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h4>Sicurezza &amp; Configurazione a Strati</h4>
+          <ul class="checklist">
+            <li><code>appsettings.json</code> su Git contiene solo parametri pubblici non sensibili.</li>
+            <li><code>appsettings.Local.json</code> (in <code>.gitignore</code>) contiene connection string e URL webhook locali.</li>
+            <li>Precedenza: <strong>Variabili d'ambiente &gt; User Secrets &gt; appsettings.Local.json &gt; appsettings.json</strong>.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. FILE TREE INTERATTIVO -->
+    <section id="file-tree">
+      <h3>3. File Tree Interattivo del Repository</h3>
+      <div class="tree-toolbar">
+        <button class="filter-btn active" data-filter="all" type="button">Tutti</button>
+        <button class="filter-btn" data-filter="cs" type="button">C# / XAML</button>
+        <button class="filter-btn" data-filter="sql" type="button">SQL Server</button>
+        <button class="filter-btn" data-filter="ops" type="button">Docker / Script / Dist</button>
+        <button class="filter-btn" id="toggleAllTree" type="button">Comprimi/Espandi tutto</button>
+      </div>
+
+      <div class="tree" id="repoTree">
+        <details open>
+          <summary>Mini-SmartFactory Suite/</summary>
+          <div class="tree-file" data-cat="ops"><span>Mini-SmartFactory Suite.slnx</span><span class="tree-desc">Soluzione Visual Studio 2026 (formato XML moderno)</span></div>
+          <div class="tree-file" data-cat="ops"><span>README.md</span><span class="tree-desc">Guida rapida da portfolio con screenshot e scaletta demo</span></div>
+          <div class="tree-file" data-cat="ops"><span>DocumentazioneTecnica.html</span><span class="tree-desc">Questa documentazione tecnica interattiva offline</span></div>
+          <div class="tree-file" data-cat="ops"><span>ConcettiTeorici.md</span><span class="tree-desc">Riferimento teorico (Modbus, ACID, MVVM, OEE, resilienza)</span></div>
+          <div class="tree-file" data-cat="ops"><span>.gitignore</span><span class="tree-desc">Esclude bin/, obj/, .vs/, logs/ e **/appsettings.Local.json</span></div>
+
+          <details open>
+            <summary>database/</summary>
+            <div class="tree-file" data-cat="sql"><span>01_CreateDatabaseAndSchema.sql</span><span class="tree-desc">Crea MiniSmartFactoryDB, 5 tabelle, vincoli e indici (idempotente)</span></div>
+            <div class="tree-file" data-cat="sql"><span>02_CreateViewsAndStoredProcedures.sql</span><span class="tree-desc">vw_RiepilogoOrdini, vw_StoricoAllarmi, sp_RegistraProduzione</span></div>
+            <div class="tree-file" data-cat="sql"><span>03_SeedData.sql</span><span class="tree-desc">Anagrafica PRESSA_01/FORNO_01, 2 ordini demo, 1 allarme storico</span></div>
+            <div class="tree-file" data-cat="sql"><span>04_TestVerification.sql</span><span class="tree-desc">Collaudo sp_RegistraProduzione in transazione con ROLLBACK</span></div>
+          </details>
+
+          <details open>
+            <summary>src/</summary>
+            <details open>
+              <summary>MiniSmartFactory.Contracts/</summary>
+              <div class="tree-file" data-cat="cs"><span>SuiteDefaults.cs</span><span class="tree-desc">Costanti globali (127.0.0.1:5020, PRESSA_01, FORNO_01)</span></div>
+              <div class="tree-file" data-cat="cs"><span>Modbus/ModbusMap.cs</span><span class="tree-desc">Mappa registri 0..6, coil 0..2, PlcCommand, PlcAlarmCode, scala x10</span></div>
+              <div class="tree-file" data-cat="cs"><span>Modbus/PlcMachineSnapshot.cs</span><span class="tree-desc">Record fotografia live letta dal PLC</span></div>
+              <div class="tree-file" data-cat="cs"><span>Models/MachineState.cs · MachineRecord.cs · OrderSummaryRecord.cs · AlarmRecord.cs · OeeMetrics.cs · ProductionRegistration.cs</span><span class="tree-desc">Contratti dominio condivisi</span></div>
+              <div class="tree-file" data-cat="cs"><span>Erp/ErpDtos.cs</span><span class="tree-desc">DTO JSON per endpoint REST ERP</span></div>
+              <div class="tree-file" data-cat="cs"><span>Notifications/WebhookEventPayload.cs</span><span class="tree-desc">Payload JSON n8n + modello OutboxNotificationRecord</span></div>
+            </details>
+
+            <details open>
+              <summary>MiniSmartFactory.Data/</summary>
+              <div class="tree-file" data-cat="cs"><span>DatabaseDefaults.cs &amp; SqlConnectionFactory.cs</span><span class="tree-desc">Convenzioni DB e factory connessioni validata</span></div>
+              <div class="tree-file" data-cat="cs"><span>Interfaces/IFactoryRepository.cs</span><span class="tree-desc">Contratto repository (DI-ready) per MES e HMI</span></div>
+              <div class="tree-file" data-cat="cs"><span>Repositories/SqlFactoryRepository.cs</span><span class="tree-desc">Query Dapper + SP ADO.NET tipizzata + Outbox + OEE + Reset Demo</span></div>
+            </details>
+
+            <details open>
+              <summary>MiniSmartFactory.PlcSimulator/</summary>
+              <div class="tree-file" data-cat="cs"><span>SimulatedMachine.cs</span><span class="tree-desc">Fisica termica, tempi ciclo, scarti, regole sicurezza allarmi</span></div>
+              <div class="tree-file" data-cat="cs"><span>PlcModbusServer.cs</span><span class="tree-desc">Server FluentModbus Unit 1 &amp; 2 con lock thread-safe e tick 250ms</span></div>
+              <div class="tree-file" data-cat="cs"><span>Program.cs</span><span class="tree-desc">Console interattiva + flag --self-test (5 test Modbus TCP)</span></div>
+            </details>
+
+            <details open>
+              <summary>MiniSmartFactory.MesWorker/</summary>
+              <div class="tree-file" data-cat="cs"><span>Program.cs</span><span class="tree-desc">Generic Host (ContentRootPath=BaseDirectory), Serilog, WindowsService, --test-delta, --test-webhook</span></div>
+              <div class="tree-file" data-cat="cs"><span>MesPollingWorker.cs</span><span class="tree-desc">BackgroundService principale: polling, backoff, SQL, ERP, OEE, n8n Outbox</span></div>
+              <div class="tree-file" data-cat="cs"><span>Options/MesWorkerOptions.cs &amp; appsettings.json</span><span class="tree-desc">Configurazione tipizzata senza segreti</span></div>
+              <div class="tree-file" data-cat="cs"><span>Services/ModbusPlcClient.cs</span><span class="tree-desc">Client Modbus TCP resiliente con ConfigureAwait(false)</span></div>
+              <div class="tree-file" data-cat="cs"><span>Services/CounterDeltaCalculator.cs</span><span class="tree-desc">Calcolo puro baseline, incremento, reset e rollover 16-bit</span></div>
+              <div class="tree-file" data-cat="cs"><span>Services/ErpApiClient.cs &amp; N8nWebhookClient.cs</span><span class="tree-desc">Client HTTP longevi con SocketsHttpHandler, timeout e retry</span></div>
+            </details>
+
+            <details open>
+              <summary>MiniSmartFactory.ErpApi/</summary>
+              <div class="tree-file" data-cat="cs"><span>Program.cs &amp; Properties/launchSettings.json</span><span class="tree-desc">Minimal API Kestrel su http://localhost:5055</span></div>
+              <div class="tree-file" data-cat="cs"><span>Services/InMemoryErpOrderStore.cs</span><span class="tree-desc">Store RAM thread-safe con completamento idempotente e ordini demo</span></div>
+            </details>
+
+            <details open>
+              <summary>MiniSmartFactory.HmiWpf/</summary>
+              <div class="tree-file" data-cat="cs"><span>MainWindow.xaml &amp; MainWindow.xaml.cs</span><span class="tree-desc">Dashboard SCADA scura + barra Testing + 4 Tab</span></div>
+              <div class="tree-file" data-cat="cs"><span>ViewModels/MainViewModel.cs &amp; MachineCardViewModel.cs</span><span class="tree-desc">MVVM con INotifyPropertyChanged e ObservableCollection</span></div>
+              <div class="tree-file" data-cat="cs"><span>Commands/AsyncRelayCommand.cs</span><span class="tree-desc">ICommand asincrono anti doppio-clic e cattura errori</span></div>
+              <div class="tree-file" data-cat="cs"><span>Services/HmiModbusService.cs</span><span class="tree-desc">Client Modbus WPF deadlock-free (ConfigureAwait(false))</span></div>
+              <div class="tree-file" data-cat="cs"><span>Services/BackgroundServicesOrchestrator.cs</span><span class="tree-desc">Avvia/ferma in background PLC, ERP e Worker + cattura log live</span></div>
+              <div class="tree-file" data-cat="cs"><span>Services/ExternalHealthService.cs</span><span class="tree-desc">Health check asincrono ERP/n8n e trigger ordini ERP demo</span></div>
+            </details>
+          </details>
+
+          <details open>
+            <summary>n8n/</summary>
+            <div class="tree-file" data-cat="ops"><span>docker-compose.yml</span><span class="tree-desc">Container n8n locale (127.0.0.1:5678) con volume persistente</span></div>
+            <div class="tree-file" data-cat="ops"><span>smartfactory-webhook-workflow.json</span><span class="tree-desc">Workflow Webhook POST -> Switch Allarme/Scarto -> 200 OK</span></div>
+          </details>
+
+          <details open>
+            <summary>scripts/ &amp; docs/ &amp; dist/</summary>
+            <div class="tree-file" data-cat="ops"><span>scripts/verify-suite.ps1</span><span class="tree-desc">Collaudo automatico in 6 step (Build Release + 4 test suite + Docker)</span></div>
+            <div class="tree-file" data-cat="ops"><span>scripts/publish-suite.ps1</span><span class="tree-desc">Publish self-contained All-in-One in C:\Deploy\MiniSmartFactory\Suite</span></div>
+            <div class="tree-file" data-cat="ops"><span>docs/hmi-preview.jpg</span><span class="tree-desc">Screenshot reale della finestra HMI/SCADA</span></div>
+            <div class="tree-file" data-cat="ops"><span>dist/MiniSmartFactory.HmiWpf.exe + dist/services/...</span><span class="tree-desc">Pacchetto pronto al doppio clic (~16 MB, compatibile con GitHub)</span></div>
+          </details>
+        </details>
+      </div>
+    </section>
+
+    <!-- 4. DATABASE -->
+    <section id="database">
+      <h3>4. SQL Server (`MiniSmartFactoryDB`) &amp; Integrità Dati</h3>
+      <p>
+        Il database è definito da 4 script T-SQL idempotenti. Le garanzie critiche sono imposte direttamente dallo schema
+        (<code>FOREIGN KEY</code>, <code>CHECK</code>, <code>UNIQUE</code>, <code>DEFAULT</code>, <code>DATETIME2(0)</code> in UTC)
+        e dalla Stored Procedure transazionale <code>dbo.sp_RegistraProduzione</code>.
+      </p>
+
+      <div class="diagram-box">
+        <svg viewBox="0 0 960 270" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Diagramma ER MiniSmartFactoryDB">
+          <rect x="20" y="70" width="195" height="135" rx="10" fill="#162033" stroke="#38bdf8" stroke-width="2" />
+          <text x="117" y="94" text-anchor="middle" fill="#38bdf8" font-size="13" font-weight="700">dbo.Macchine</text>
+          <text x="34" y="116" fill="#e2e8f0" font-size="11.5">PK Id (INT IDENTITY)</text>
+          <text x="34" y="134" fill="#e2e8f0" font-size="11.5">UQ Codice (PRESSA_01/FORNO_01)</text>
+          <text x="34" y="152" fill="#94a3b8" font-size="11">SetpointDefault, TempoCicloIdealeSec</text>
+          <text x="34" y="170" fill="#94a3b8" font-size="11">Attiva (BIT), CreataIl (UTC)</text>
+
+          <rect x="275" y="18" width="215" height="110" rx="10" fill="#162033" stroke="#34d399" stroke-width="2" />
+          <text x="382" y="40" text-anchor="middle" fill="#34d399" font-size="13" font-weight="700">dbo.OrdiniProduzione</text>
+          <text x="289" y="60" fill="#e2e8f0" font-size="11.5">PK Id · UQ CodiceOrdine · FK IdMacchina</text>
+          <text x="289" y="78" fill="#94a3b8" font-size="11">QuantitaTarget (&gt;0), PezziBuoni/Scarti</text>
+          <text x="289" y="96" fill="#94a3b8" font-size="11">Stato (PENDING|IN_PROGRESS|COMPLETED)</text>
+          <text x="289" y="114" fill="#94a3b8" font-size="11">ConsuntivoErpInviato (BIT)</text>
+
+          <rect x="275" y="148" width="215" height="104" rx="10" fill="#162033" stroke="#fbbf24" stroke-width="2" />
+          <text x="382" y="170" text-anchor="middle" fill="#fbbf24" font-size="13" font-weight="700">dbo.Allarmi</text>
+          <text x="289" y="190" fill="#e2e8f0" font-size="11.5">PK Id (BIGINT) · FK IdMacchina</text>
+          <text x="289" y="208" fill="#94a3b8" font-size="11">CodiceAllarme, Gravita (BASSA..CRITICA)</text>
+          <text x="289" y="226" fill="#94a3b8" font-size="11">Stato (ATTIVO|RIENTRATO) · Date</text>
+          <text x="289" y="242" fill="#fbbf24" font-size="10.5">UX filtrato WHERE Stato='ATTIVO'</text>
+
+          <rect x="550" y="18" width="195" height="110" rx="10" fill="#162033" stroke="#38bdf8" stroke-width="2" />
+          <text x="647" y="40" text-anchor="middle" fill="#38bdf8" font-size="13" font-weight="700">dbo.LogProduzione</text>
+          <text x="564" y="60" fill="#e2e8f0" font-size="11.5">PK Id (BIGINT)</text>
+          <text x="564" y="78" fill="#94a3b8" font-size="11">FK IdMacchina, FK IdOrdine (NULL)</text>
+          <text x="564" y="96" fill="#94a3b8" font-size="11">DeltaPezziBuoni/Scarti (&gt;=0)</text>
+          <text x="564" y="114" fill="#94a3b8" font-size="11">Temperatura, StatoMacchina (0..2)</text>
+
+          <rect x="550" y="148" width="390" height="104" rx="10" fill="#162033" stroke="#c084fc" stroke-width="2" />
+          <text x="745" y="170" text-anchor="middle" fill="#c084fc" font-size="13" font-weight="700">dbo.NotificheOutbox (Pattern Outbox Idempotente)</text>
+          <text x="564" y="190" fill="#e2e8f0" font-size="11.5">PK Id (BIGINT) · UQ ChiaveIdempotenza (es. ALARM:42)</text>
+          <text x="564" y="208" fill="#94a3b8" font-size="11">TipoEvento (N8N_ALARM | N8N_SCRAP_ALERT | ERP_COMPLETE)</text>
+          <text x="564" y="226" fill="#94a3b8" font-size="11">PayloadJson · Stato (PENDING|SENT|FAILED) · Tentativi · UltimoErrore</text>
+
+          <!-- Relazioni -->
+          <line x1="215" y1="100" x2="275" y2="70" stroke="#34d399" stroke-width="1.8" />
+          <line x1="215" y1="165" x2="275" y2="195" stroke="#fbbf24" stroke-width="1.8" />
+          <line x1="490" y1="70" x2="550" y2="70" stroke="#38bdf8" stroke-width="1.8" />
+        </svg>
+      </div>
+
+      <div class="code-block">
+        <div class="code-header">
+          <span>database/01_CreateDatabaseAndSchema.sql — Indice filtrato unico anti-duplicazione allarmi</span>
+          <button class="copy-btn" type="button">Copia</button>
+        </div>
+        <pre>CREATE UNIQUE NONCLUSTERED INDEX UX_Allarmi_AttivoUnico
+    ON dbo.Allarmi (IdMacchina, CodiceAllarme)
+    WHERE Stato = N'ATTIVO';</pre>
+      </div>
+
+      <div class="callout ok">
+        <strong>Atomicità con <code>sp_RegistraProduzione</code>:</strong> la procedura usa <code>SET XACT_ABORT ON</code>,
+        lock di riga <code>WITH (UPDLOCK, ROWLOCK)</code> sull'ordine attivo, inserisce il delta in <code>dbo.LogProduzione</code>,
+        incrementa i totali su <code>dbo.OrdiniProduzione</code> e restituisce il flag <code>@OrdineCompletato OUTPUT</code>
+        quando <code>PezziBuoniTotali &gt;= QuantitaTarget</code>.
+      </div>
+    </section>
+
+    <!-- 5. MODBUS & PLC -->
+    <section id="modbus">
+      <h3>5. Simulatore PLC &amp; Contratto Modbus TCP</h3>
+      <p>
+        <code>MiniSmartFactory.PlcSimulator</code> espone un server <code>FluentModbus</code> su <code>127.0.0.1:5020</code>
+        con due unità logiche (<strong>Unit 1 = <code>PRESSA_01</code></strong>, <strong>Unit 2 = <code>FORNO_01</code></strong>)
+        aggiornate ogni <code>250 ms</code> sotto <code>lock (_server.Lock)</code>.
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Offset</th><th>Area</th><th>Tipo / Scala</th><th>R/W</th><th>Significato e regole</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>0</code></td><td>Holding Register</td><td><code>ushort</code></td><td>R</td><td>Stato macchina: <code>0=STOP</code>, <code>1=RUN</code>, <code>2=ALARM</code></td></tr>
+            <tr><td><code>1</code></td><td>Holding Register</td><td><code>ushort</code></td><td>R</td><td>Contatore cumulativo pezzi buoni (<code>0..65535</code>)</td></tr>
+            <tr><td><code>2</code></td><td>Holding Register</td><td><code>ushort</code></td><td>R</td><td>Contatore cumulativo pezzi scarti (<code>0..65535</code>)</td></tr>
+            <tr><td><code>3</code></td><td>Holding Register</td><td><code>short (×10)</code></td><td>R</td><td>Temperatura reale (es. <code>1854</code> = <code>185.4 °C</code>)</td></tr>
+            <tr><td><code>4</code></td><td>Holding Register</td><td><code>ushort</code></td><td>R</td><td>Allarme: <code>0=None</code>, <code>101=OverTemp (CRITICA)</code>, <code>102=ManualTest (ALTA)</code>, <code>103=LowMaint (BASSA)</code></td></tr>
+            <tr><td><code>5</code></td><td>Holding Register</td><td><code>short (×10)</code></td><td>R/W</td><td>Setpoint temperatura (validato in <code>20.0..350.0 °C</code>)</td></tr>
+            <tr><td><code>6</code></td><td>Holding Register</td><td><code>ushort</code></td><td>R/W</td><td>Comando momentaneo: <code>1=START</code>, <code>2=STOP</code>, <code>3=RESET_ALARM</code>, <code>4=RESET_COUNTERS</code>, <code>5=HIGH_ALARM</code>, <code>6=LOW_ALARM</code> (riportato a <code>0</code> dal PLC)</td></tr>
+            <tr><td><code>0..2</code></td><td>Coils (bit)</td><td><code>bool</code></td><td>R</td><td>Bit 0: <code>IsRunning</code> · Bit 1: <code>HasAlarm</code> · Bit 2: <code>OverTemperature</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout warn">
+        <strong>Sicurezza di macchina:</strong> il comando <code>START (1)</code> viene <strong>rifiutato</strong> dal PLC
+        finché la macchina è in stato <code>ALARM</code>. L'operatore deve prima inviare <code>RESET_ALARM (3)</code>
+        (che porta la macchina in <code>STOP</code> sicuro e riporta la temperatura sotto soglia) e poi <code>START (1)</code>.
+      </div>
+    </section>
+
+    <!-- 6. MES WORKER -->
+    <section id="mes-worker">
+      <h3>6. MES Worker, Calcolo Delta &amp; KPI OEE</h3>
+      <p>
+        <code>MiniSmartFactory.MesWorker</code> usa il <strong>Generic Host</strong> con <code>ContentRootPath = AppContext.BaseDirectory</code>
+        (così trova sempre <code>appsettings.Local.json</code> da qualsiasi cartella e come Servizio Windows),
+        logging strutturato <strong>Serilog</strong> (console + file rotanti giornalieri in <code>logs/</code>) e supporto nativo
+        <code>AddWindowsService()</code>.
+      </p>
+
+      <div class="code-block">
+        <div class="code-header">
+          <span>src/MiniSmartFactory.MesWorker/Services/CounterDeltaCalculator.cs — Gestione baseline, reset e rollover 16-bit</span>
+          <button class="copy-btn" type="button">Copia</button>
+        </div>
+        <pre>public static CounterDeltaResult Calculate(ushort? previousValue, ushort currentValue)
+{
+    if (!previousValue.HasValue)
+        return new CounterDeltaResult(0, IsBaselineInitialization: true, WasReset: false, WasRollover: false);
+
+    ushort prev = previousValue.Value;
+    if (currentValue >= prev)
+        return new CounterDeltaResult(currentValue - prev, false, false, false);
+
+    // Rollover 16-bit autentico (es. 65534 -> 3 => delta = 5)
+    if (prev >= 65000 &amp;&amp; currentValue &lt;= 500)
+        return new CounterDeltaResult((ushort.MaxValue - prev) + 1 + currentValue, false, false, WasRollover: true);
+
+    // Reset contatore (tasto C o riavvio PLC): riallinea senza inventare pezzi né delta negativi
+    return new CounterDeltaResult(0, false, WasReset: true, WasRollover: false);
+}</pre>
+      </div>
+
+      <div class="card">
+        <h4>Formula OEE implementata e assunzioni dichiarate</h4>
+        <p>Calcolata su finestra mobile (default <code>10 min</code>) dai record in <code>dbo.LogProduzione</code>:</p>
+        <ul class="checklist">
+          <li><strong>Disponibilità</strong> = <code>CampioniRun / CampioniTotali</code> <em>(assunzione didattica: ogni campione di polling rappresenta un intervallo pianificato uguale, senza calendario turni)</em>.</li>
+          <li><strong>Performance</strong> = <code>min(1.0, (PezziTotali × TempoCicloIdealeSec) / (CampioniRun × PollingIntervalSec))</code>.</li>
+          <li><strong>Qualità</strong> = <code>PezziBuoni / (PezziBuoni + PezziScarti)</code>.</li>
+          <li><strong>OEE</strong> = <code>Disponibilità × Performance × Qualità</code> — se un denominatore è <code>0</code>, restituisce <code>null</code> (visualizzato come <code>N/D</code>).</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- 7. ERP API -->
+    <section id="erp-api">
+      <h3>7. Mock ERP REST API (`MiniSmartFactory.ErpApi`)</h3>
+      <p>
+        Esposto in locale su <code>http://localhost:5055</code> con <strong>ASP.NET Core Minimal API</strong> e store
+        thread-safe in memoria (<code>InMemoryErpOrderStore</code>, dichiarato temporaneo a scopo didattico).
+      </p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Endpoint</th><th>Descrizione</th><th>Garanzie</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><span class="method get">GET</span><code>/health</code></td><td>Verifica stato servizio e tipo storage</td><td><code>200 OK</code></td></tr>
+            <tr><td><span class="method get">GET</span><code>/api/erp/orders/pending</code></td><td>Ordini pendenti da scaricare nel MES</td><td><code>ORD-ERP-101/102/103</code></td></tr>
+            <tr><td><span class="method post">POST</span><code>/api/erp/orders/{orderCode}/complete</code></td><td>Riceve il consuntivo finale di un ordine</td><td><strong>Idempotente</strong> (<code>alreadyCompleted</code>) + <code>400</code> su valori negativi</td></tr>
+            <tr><td><span class="method get">GET</span><code>/api/erp/orders</code></td><td>Ispezione completa di tutti gli ordini in RAM</td><td>Utile per verifica da browser</td></tr>
+            <tr><td><span class="method post">POST</span><code>/api/erp/orders/demo</code></td><td>Crea al volo un nuovo ordine pendente (default 10 pz)</td><td>Usato dal pulsante <code>+ Ordine ERP</code> in HMI</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="code-block">
+        <div class="code-header">
+          <span>Esempio payload POST /api/erp/orders/ORD-ERP-101/complete</span>
+          <button class="copy-btn" type="button">Copia</button>
+        </div>
+        <pre>{
+  "orderCode": "ORD-ERP-101",
+  "machineCode": "PRESSA_01",
+  "goodParts": 12,
+  "scrapParts": 1,
+  "completedAtUtc": "2026-12-15T11:30:00Z"
+}</pre>
+      </div>
+    </section>
+
+    <!-- 8. HMI WPF -->
+    <section id="hmi-wpf">
+      <h3>8. HMI WPF (MVVM), Fix Deadlock &amp; Orchestratore All-in-One</h3>
+      <p>
+        La HMI separa rigorosamente <strong>View</strong> (<code>MainWindow.xaml</code>), <strong>ViewModel</strong>
+        (<code>MainViewModel</code>, <code>MachineCardViewModel</code>, <code>AsyncRelayCommand</code>) e
+        <strong>Servizi</strong> (<code>HmiModbusService</code>, <code>BackgroundServicesOrchestrator</code>,
+        <code>ExternalHealthService</code>).
+      </p>
+
+      <div class="grid-2">
+        <div class="card">
+          <h4>Launcher All-in-One (`BackgroundServicesOrchestrator`)</h4>
+          <p>
+            All'apertura di <code>MiniSmartFactory.HmiWpf.exe</code>, l'orchestratore avvia in background
+            (<code>CreateNoWindow = true</code>) i 3 eseguibili reali <code>PlcSimulator</code>, <code>ErpApi</code> e
+            <code>MesWorker</code> cercandoli prima in <code>services\</code> (deploy) e poi in <code>src\...\bin\</code>
+            (sviluppo Visual Studio). I loro log confluiscono in diretta nella tab <strong>Log Servizi (Live)</strong>.
+          </p>
+        </div>
+        <div class="card">
+          <h4>Lezione tecnica: Fix deadlock chiusura WPF</h4>
+          <p>
+            In <code>HmiModbusService</code> tutti gli <code>await</code> interni usano <code>.ConfigureAwait(false)</code>
+            e <code>Dispose()</code> usa un timeout breve (<code>150 ms</code>) sul <code>SemaphoreSlim</code> con
+            <code>Interlocked.Exchange</code> sul client socket: così <code>OnClosed</code> sul UI Thread non resta mai
+            in deadlock e non lascia file <code>.dll</code> bloccati in <code>bin\Debug\</code>.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 9. N8N & DOCKER -->
+    <section id="n8n-docker">
+      <h3>9. Automazione n8n &amp; Stack Docker Compose</h3>
+      <p>
+        Le notifiche verso n8n passano sempre prima dalla tabella SQL <code>dbo.NotificheOutbox</code> (con
+        <code>ChiaveIdempotenza</code> univoca): scattano solo per allarmi <strong>ALTA / CRITICA</strong>
+        (<code>N8N_ALARM</code>) o quando il tasso di scarto supera la soglia configurata (<code>15%</code> con minimo
+        <code>10</code> pezzi e cooldown di <code>5 min</code>, evento <code>N8N_SCRAP_ALERT</code>). Gli allarmi di gravità
+        <code>BASSA</code> (<code>ALM_103</code>) restano tracciati in SQL senza generare rumore in n8n.
+      </p>
+
+      <div class="code-block">
+        <div class="code-header">
+          <span>n8n/docker-compose.yml — Container n8n isolato su loopback 127.0.0.1:5678</span>
+          <button class="copy-btn" type="button">Copia</button>
+        </div>
+        <pre>services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:latest
+    container_name: minismartfactory-n8n
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5678:5678"
+    environment:
+      - GENERIC_TIMEZONE=Europe/Rome
+      - TZ=Europe/Rome
+      - WEBHOOK_URL=http://localhost:5678/
+    volumes:
+      - n8n_data:/home/node/.n8n</pre>
+      </div>
+    </section>
+
+    <!-- 10. GUIDE OPERATIVE -->
+    <section id="guide">
+      <h3>10. Guide Operative: Setup, Publish `.exe` &amp; Windows Service</h3>
+
+      <h4>A. Setup rapido da zero</h4>
+      <div class="code-block">
+        <div class="code-header">
+          <span>PowerShell — Dalla cartella del repository</span>
+          <button class="copy-btn" type="button">Copia</button>
+        </div>
+        <pre># 1. Esegui in SSMS (localhost) in ordine:
+#    database\01_CreateDatabaseAndSchema.sql
+#    database\02_CreateViewsAndStoredProcedures.sql
+#    database\03_SeedData.sql
+#    database\04_TestVerification.sql
+
+# 2. Avvia n8n in Docker Desktop (poi importa e attiva n8n\smartfactory-webhook-workflow.json su http://localhost:5678)
+docker compose -f n8n\docker-compose.yml up -d
+
+# 3. Esegui tutti i 6 controlli automatici end-to-end
+powershell -ExecutionPolicy Bypass -File .\scripts\verify-suite.ps1</pre>
+      </div>
+
+      <h4>B. Configurazione locale sicura (`appsettings.Local.json`, ignorato da Git)</h4>
+      <div class="code-block">
+        <div class="code-header">
+          <span>src/MiniSmartFactory.MesWorker/appsettings.Local.json (e dist/services/MesWorker/)</span>
+          <button class="copy-btn" type="button">Copia</button>
+        </div>
+        <pre>{
+  "ConnectionStrings": {
+    "MiniSmartFactoryDb": "Server=localhost;Database=MiniSmartFactoryDB;Trusted_Connection=True;TrustServerCertificate=True;"
+  },
+  "MesWorker": {
+    "N8nWebhookUrl": "http://localhost:5678/webhook/smartfactory-events"
+  }
+}</pre>
+      </div>
+
+      <h4>C. Publish All-in-One (`C:\Deploy\MiniSmartFactory\Suite\`) e Servizio Windows</h4>
+      <div class="code-block">
+        <div class="code-header">
+          <span>PowerShell — Publish self-contained &amp; gestione Windows Service (Admin)</span>
+          <button class="copy-btn" type="button">Copia</button>
+        </div>
+        <pre># Genera il pacchetto self-contained completo con doppio clic su MiniSmartFactory.HmiWpf.exe
+powershell -ExecutionPolicy Bypass -File .\scripts\publish-suite.ps1
+
+# (Opzionale — PowerShell come Amministratore) Registra il MES Worker come Servizio Windows:
+sc.exe create MiniSmartFactory.MesWorker binPath= "C:\Deploy\MiniSmartFactory\Suite\services\MesWorker\MiniSmartFactory.MesWorker.exe" start= demand DisplayName= "Mini-SmartFactory MES Worker"
+sc.exe start MiniSmartFactory.MesWorker
+sc.exe query MiniSmartFactory.MesWorker
+
+# Stop e rimozione pulita del servizio:
+sc.exe stop MiniSmartFactory.MesWorker
+sc.exe delete MiniSmartFactory.MesWorker</pre>
+      </div>
+
+      <div class="callout">
+        <strong>Perché su GitHub trovi <code>dist/</code> (~16 MB) invece del deploy self-contained (~385 MB)?</strong>
+        GitHub rifiuta i file singoli oltre <code>100 MB</code> (e il solo <code>HmiWpf.exe</code> self-contained pesa <code>139 MB</code>).
+        La cartella <code>dist/</code> nel repository contiene la build <strong>framework-dependent single-file</strong>
+        (<code>HmiWpf.exe 5.9 MB</code>, <code>MesWorker.exe 9.8 MB</code>, <code>PlcSimulator.exe 0.5 MB</code>, <code>ErpApi.exe 0.2 MB</code>):
+        basta avere il runtime .NET 10 su Windows per lanciarla con un doppio clic.
+      </div>
+    </section>
+
+    <!-- 11. COLLAUDO & DEMO -->
+    <section id="collaudo">
+      <h3>11. Matrice di Collaudo, Resilienza &amp; Scaletta Demo (5 min)</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Scenario</th><th>Come provocarlo</th><th>Risultato verificato</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>Allarme Basso vs Alto</strong></td><td>Pulsanti <code>All. Basso</code> / <code>All. Alto</code> sulla HMI</td><td><code>ALM_103 (BASSA)</code> solo in SQL; <code>ALM_102 (ALTA)</code> in SQL + Outbox <code>SENT</code> + esecuzione in n8n</td></tr>
+            <tr><td><strong>Sicurezza PLC</strong></td><td>Clicca <code>Avvia</code> mentre la macchina è in <code>ALARM</code></td><td>Rifiutato dal PLC fino a <code>Reset All.</code> → <code>STOP</code> → <code>Avvia</code></td></tr>
+            <tr><td><strong>PLC Offline</strong></td><td>Clicca <code>Stop PLC</code> nella barra Testing</td><td>HMI mostra <code>PLC: OFFLINE</code> senza congelarsi; Worker entra in backoff <code>2s→4s→8s→15s</code> e si riconnette su <code>Start PLC</code></td></tr>
+            <tr><td><strong>ERP Offline</strong></td><td>Clicca <code>Stop ERP</code> nella barra Testing</td><td>MES continua polling e SQL; consuntivi restano <code>ConsuntivoErpInviato=0</code> e vengono spediti al ritorno di <code>ErpApi</code></td></tr>
+            <tr><td><strong>n8n Offline</strong></td><td><code>docker compose -f n8n\docker-compose.yml stop</code></td><td>Notifica resta <code>PENDING</code> in <code>dbo.NotificheOutbox</code> con retry registrati; passa a <code>SENT</code> appena n8n riparte</td></tr>
+            <tr><td><strong>Reset Contatori</strong></td><td>Clicca <code>Azzera Contatori</code> su una macchina</td><td>Log <code>WRN Rilevato RESET contatori</code>, zero delta negativi o pezzi inventati</td></tr>
+            <tr><td><strong>Indipendenza HMI</strong></td><td>Spunta <code>Mantieni servizi attivi alla chiusura</code> e chiudi la HMI</td><td>PLC, ERP e MES Worker continuano a produrre e salvare su SQL Server</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- Lightbox screenshot -->
+  <div class="lightbox" id="lightbox" role="dialog" aria-label="Anteprima ingrandita HMI">
+    <img src="docs/hmi-preview.jpg" alt="Anteprima ingrandita Dashboard HMI" />
+  </div>
+
+  <script>
+    (function () {
+      // 1. Toggle Tema Dark / Light
+      const root = document.documentElement;
+      const themeBtn = document.getElementById("themeToggle");
+      themeBtn.addEventListener("click", () => {
+        const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+        root.setAttribute("data-theme", next);
+      });
+
+      // 2. Ricerca rapida nella Sidebar
+      const navSearch = document.getElementById("navSearch");
+      const navLinks = Array.from(document.querySelectorAll(".nav-link"));
+      navSearch.addEventListener("input", () => {
+        const q = navSearch.value.trim().toLowerCase();
+        navLinks.forEach((link) => {
+          link.style.display = link.textContent.toLowerCase().includes(q) ? "flex" : "none";
+        });
+      });
+
+      // 3. Evidenziazione attiva allo scroll (IntersectionObserver)
+      const sections = Array.from(document.querySelectorAll("main section[id]"));
+      const observer = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((entry) => {
+            if (entry.isIntersecting) {
+              navLinks.forEach((l) => l.classList.toggle("active", l.getAttribute("href") === "#" + entry.target.id));
+            }
+          });
+        },
+        { rootMargin: "-20% 0px -65% 0px" }
+      );
+      sections.forEach((sec) => observer.observe(sec));
+
+      // 4. Pulsanti Copia su ogni code block
+      document.querySelectorAll(".copy-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const pre = btn.closest(".code-block").querySelector("pre");
+          try {
+            await navigator.clipboard.writeText(pre.textContent);
+            const old = btn.textContent;
+            btn.textContent = "Copiato!";
+            setTimeout(() => (btn.textContent = old), 1400);
+          } catch {
+            btn.textContent = "Seleziona testo";
+            setTimeout(() => (btn.textContent = "Copia"), 1400);
+          }
+        });
+      });
+
+      // 5. Filtri File Tree + Espandi/Comprimi tutto
+      const filterBtns = Array.from(document.querySelectorAll(".filter-btn[data-filter]"));
+      const treeFiles = Array.from(document.querySelectorAll("#repoTree .tree-file"));
+      filterBtns.forEach((btn) => {
+        btn.addEventListener("click", () => {
+          filterBtns.forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          const cat = btn.getAttribute("data-filter");
+          treeFiles.forEach((f) => {
+            f.style.display = cat === "all" || f.getAttribute("data-cat") === cat ? "flex" : "none";
+          });
+        });
+      });
+
+      const toggleAllBtn = document.getElementById("toggleAllTree");
+      let expanded = true;
+      toggleAllBtn.addEventListener("click", () => {
+        expanded = !expanded;
+        document.querySelectorAll("#repoTree details").forEach((d, idx) => {
+          d.open = idx === 0 ? true : expanded;
+        });
+      });
+
+      // 6. Lightbox screenshot HMI
+      const previewBox = document.getElementById("hmiPreviewBox");
+      const lightbox = document.getElementById("lightbox");
+      previewBox.addEventListener("click", () => lightbox.classList.add("open"));
+      lightbox.addEventListener("click", () => lightbox.classList.remove("open"));
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") lightbox.classList.remove("open");
+      });
+    })();
+  </script>
+</body>
+</html>
+
